@@ -48,18 +48,21 @@ namespace Seralyth.Managers
             {
                 _customBoardsEnabled = value;
 
+                if (instance == null)
+                    return;
+
                 if (value)
                 {
                     instance.ReloadBoards();
-                    instance.motdTitle.SetActive(true);
-                    instance.motdText.SetActive(true);
+                    instance.motdTitle?.SetActive(true);
+                    instance.motdText?.SetActive(true);
 
-                    GetObject("Environment Objects/LocalObjects_Prefab/TreeRoom/motdBodyText").SetActive(false);
-                    GetObject("Environment Objects/LocalObjects_Prefab/TreeRoom/motdHeadingText").SetActive(false);
+                    GetObject("Environment Objects/LocalObjects_Prefab/TreeRoom/motdBodyText")?.SetActive(false);
+                    GetObject("Environment Objects/LocalObjects_Prefab/TreeRoom/motdHeadingText")?.SetActive(false);
                 }
                 else
                 {
-                    foreach (GorillaNetworkJoinTrigger joinTrigger in PhotonNetworkController.Instance.allJoinTriggers)
+                    foreach (GorillaNetworkJoinTrigger joinTrigger in PhotonNetworkController.Instance?.allJoinTriggers ?? Enumerable.Empty<GorillaNetworkJoinTrigger>())
                     {
                         try
                         {
@@ -89,9 +92,10 @@ namespace Seralyth.Managers
                         catch { }
                     }
 
-                    var stumpChildren = GetObject("Environment Objects/LocalObjects_Prefab/TreeRoom").transform.Children()
-                                   .Where(x => x.name.Contains("UnityTempFile"))
-                                   .ToList();
+                    GameObject treeRoom = GetObject("Environment Objects/LocalObjects_Prefab/TreeRoom");
+                    List<GameObject> stumpChildren = treeRoom != null
+                        ? treeRoom.transform.Children().Where(x => x.name.Contains("UnityTempFile")).ToList()
+                        : new List<GameObject>();
 
                     if (StumpLeaderboardIndex >= 0 && StumpLeaderboardIndex < stumpChildren.Count)
                     {
@@ -100,9 +104,10 @@ namespace Seralyth.Managers
                             stumpBoard.GetComponent<Renderer>().material = instance.stumpMaterial;
                     }
 
-                    var forestChildren = GetObject("Environment Objects/LocalObjects_Prefab/Forest").transform.Children()
-                        .Where(x => x.name.Contains("UnityTempFile"))
-                        .ToList();
+                    GameObject forest = GetObject("Environment Objects/LocalObjects_Prefab/Forest");
+                    List<GameObject> forestChildren = forest != null
+                        ? forest.transform.Children().Where(x => x.name.Contains("UnityTempFile")).ToList()
+                        : new List<GameObject>();
 
                     if (ForestLeaderboardIndex >= 0 && ForestLeaderboardIndex < forestChildren.Count)
                     {
@@ -116,11 +121,11 @@ namespace Seralyth.Managers
 
                     instance.objectBoards.Clear();
 
-                    instance.motdTitle.SetActive(false);
-                    instance.motdText.SetActive(false);
+                    instance.motdTitle?.SetActive(false);
+                    instance.motdText?.SetActive(false);
 
-                    GetObject("Environment Objects/LocalObjects_Prefab/TreeRoom/motdHeadingText").SetActive(true);
-                    GetObject("Environment Objects/LocalObjects_Prefab/TreeRoom/motdBodyText").SetActive(true);
+                    GetObject("Environment Objects/LocalObjects_Prefab/TreeRoom/motdHeadingText")?.SetActive(true);
+                    GetObject("Environment Objects/LocalObjects_Prefab/TreeRoom/motdBodyText")?.SetActive(true);
                 }
             }
         }

@@ -3384,6 +3384,50 @@ namespace Seralyth.Mods
             Buttons.GetIndex("Change Overlay Scale").overlapText = "Change Overlay Scale <color=grey>[</color><color=green>" + overlayScaleIndex + "</color><color=grey>]</color>";
         }
 
+        private static int resolutionQualityIndex = 2;
+        public static void ApplyResolutionQuality()
+        {
+            float[] scales = {
+                0.8f,
+                1.0f,
+                1.2f,
+                1.4f
+            };
+
+            XRSettings.eyeTextureResolutionScale = scales[resolutionQualityIndex];
+        }
+
+        public static void ChangeResolutionQuality(bool positive = true)
+        {
+            string[] names = {
+                "Performance",
+                "Balanced",
+                "Sharp",
+                "Ultra"
+            };
+
+            float[] scales = {
+                0.8f,
+                1.0f,
+                1.2f,
+                1.4f
+            };
+
+            if (positive)
+                resolutionQualityIndex++;
+            else
+                resolutionQualityIndex--;
+
+            resolutionQualityIndex %= names.Length;
+            if (resolutionQualityIndex < 0)
+                resolutionQualityIndex = names.Length - 1;
+
+            ApplyResolutionQuality();
+
+            Buttons.GetIndex("Change Resolution Quality").overlapText =
+                "Change Resolution Quality <color=grey>[</color><color=green>" + names[resolutionQualityIndex] + "</color><color=grey>]</color>";
+        }
+
         private static int modifyWhatId;
         public static void CMTRed(bool increase = true)
         {
@@ -6067,6 +6111,7 @@ namespace Seralyth.Mods
                 Fun.soundboardVolumeIndex.ToString(),
                 Fun.soundboardSpeedIndex.ToString(),
                 SoundManager.DefaultSoundpack,
+                resolutionQualityIndex.ToString(),
             };
 
             string settingstext = string.Join(seperator, settings);
@@ -6354,6 +6399,12 @@ namespace Seralyth.Mods
 
                 SoundManager.DefaultSoundpack = data[71];
                 Buttons.GetIndex("Change Menu Soundpack").overlapText = $"Change Menu Soundpack <color=grey>[</color><color=green>{SoundManager.DefaultSoundpack}</color><color=grey>]</color>";
+
+                if (data.Length > 72)
+                {
+                    resolutionQualityIndex = int.Parse(data[72]) - 1;
+                    ChangeResolutionQuality();
+                }
             }
             catch { LogManager.Log("Save file out of date"); }
 

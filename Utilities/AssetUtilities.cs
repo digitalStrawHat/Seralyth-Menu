@@ -112,6 +112,12 @@ namespace Seralyth.Utilities
                 if (!Directory.Exists(directory))
                     Directory.CreateDirectory(directory);
 
+                if (File.Exists(filePath))
+                {
+                    LoadSoundFromFile(fileName, action);
+                    yield break;
+                }
+
                 using UnityWebRequest request = UnityWebRequest.Get(resourcePath);
                 yield return request.SendWebRequest();
 
@@ -123,24 +129,8 @@ namespace Seralyth.Utilities
                 }
 
                 byte[] remoteData = request.downloadHandler.data;
-                bool shouldWrite = true;
-
-                if (File.Exists(filePath))
-                {
-                    byte[] localData = File.ReadAllBytes(filePath);
-
-                    using var sha = System.Security.Cryptography.SHA256.Create();
-                    byte[] remoteHash = sha.ComputeHash(remoteData);
-                    byte[] localHash = sha.ComputeHash(localData);
-
-                    shouldWrite = !remoteHash.SequenceEqual(localHash);
-                }
-
-                if (shouldWrite)
-                {
-                    LogManager.Log("Downloaded " + fileName);
-                    File.WriteAllBytes(filePath, remoteData);
-                }
+                LogManager.Log("Downloaded " + fileName);
+                File.WriteAllBytes(filePath, remoteData);
 
                 if (action == null)
                     yield break;

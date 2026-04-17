@@ -576,22 +576,24 @@ namespace Seralyth.Mods
         }
 
         private static float soundSpamDelay;
+        private const float SoundSpamInterval = 0.25f;
+        private const float SoundSpamVolume = 1f;
         public static void SoundSpam(int soundId, bool constant = false)
         {
             if (rightGrab || constant)
             {
                 if (Time.time > soundSpamDelay)
-                    soundSpamDelay = Time.time + 0.1f;
+                    soundSpamDelay = Time.time + SoundSpamInterval;
                 else
                     return;
 
                 if (PhotonNetwork.InRoom)
                 {
-                    GorillaTagger.Instance.myVRRig.SendRPC("RPC_PlayHandTap", RpcTarget.All, soundId, false, 999999f);
+                    GorillaTagger.Instance.myVRRig.SendRPC("RPC_PlayHandTap", RpcTarget.All, soundId, false, SoundSpamVolume);
                     RPCProtection();
                 }
                 else
-                    VRRig.LocalRig.PlayHandTapLocal(soundId, false, 999999f);
+                    VRRig.LocalRig.PlayHandTapLocal(soundId, false, SoundSpamVolume);
             }
         }
 
@@ -651,7 +653,7 @@ namespace Seralyth.Mods
         public static void BetaSoundSpam(int id)
         {
             if (rightGrab)
-                BetaPlayTag(id, 999999f);
+                BetaPlayTag(id, SoundSpamVolume);
         }
     }
 }

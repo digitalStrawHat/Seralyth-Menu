@@ -27,6 +27,8 @@ namespace Seralyth.Classes.Menu
 {
     public class ButtonCollider : MonoBehaviour
     {
+        private const float MaxInteractionSpeed = 4f;
+
         public string relatedText;
 
         public bool incremental;
@@ -37,6 +39,15 @@ namespace Seralyth.Classes.Menu
             if (!(Time.time > buttonCooldown) ||
                 (collider != buttonCollider && collider != lKeyCollider && collider != rKeyCollider) || joystickMenu ||
                 menu == null) return;
+
+            try
+            {
+                Rigidbody playerBody = GorillaTagger.Instance?.bodyCollider?.attachedRigidbody;
+                if (playerBody != null && playerBody.linearVelocity.sqrMagnitude > MaxInteractionSpeed * MaxInteractionSpeed)
+                    return;
+            }
+            catch { }
+
             buttonCooldown = Time.time + 0.2f;
             if (relatedText != "Global Return") // HARDCODED GLOBAL RETURN CHECK (im gonna forget)
                 SoundManager.Play(SoundManager.DefaultSounds["Button"], buttonText: relatedText);

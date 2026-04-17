@@ -89,6 +89,7 @@ namespace Seralyth.Menu
 
             InitializeFonts();
             activeFont = AgencyFB;
+            Settings.ApplyResolutionQuality();
 
             if (Bootstrapper.FirstLaunch && Directory.Exists("iisStupidMenu"))
                 Prompt("It seems like you have used ii's Stupid Menu before! Would you like to move all your enabled mods, settings and sounds to Seralyth Menu?", Settings.MergePreferences_iisStupidMenu);
@@ -2502,11 +2503,16 @@ namespace Seralyth.Menu
 
         public static void CreateReference(bool? rightHandOverride = null)
         {
+            referenceUsesLeftHand = rightHandOverride ?? (rightHand || (bothHands && ControllerInputPoller.instance.rightControllerSecondaryButton));
             reference = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            reference.transform.parent = rightHandOverride ?? (rightHand || (bothHands && ControllerInputPoller.instance.rightControllerSecondaryButton)) ? GorillaTagger.Instance.leftHandTransform : GorillaTagger.Instance.rightHandTransform;
-            reference.transform.localPosition = pointerOffset;
+            UpdateReferenceTransform();
             reference.transform.localScale = new Vector3(0.01f, 0.01f, 0.01f);
             buttonCollider = reference.GetComponent<SphereCollider>();
+            Rigidbody referenceBody = reference.AddComponent<Rigidbody>();
+            referenceBody.useGravity = false;
+            referenceBody.isKinematic = true;
+            referenceBody.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+            referenceBody.interpolation = RigidbodyInterpolation.Interpolate;
 
             if (hidePointer)
                 reference.GetComponent<Renderer>().enabled = false;
@@ -2515,6 +2521,22 @@ namespace Seralyth.Menu
                 ColorChanger colorChanger = reference.AddComponent<ColorChanger>();
                 colorChanger.colors = backgroundColor;
             }
+        }
+
+        private static bool referenceUsesLeftHand;
+        private static void UpdateReferenceTransform()
+        {
+            if (reference == null)
+                return;
+
+            var handPose = referenceUsesLeftHand
+                ? ControllerUtilities.GetTrueLeftHand()
+                : ControllerUtilities.GetTrueRightHand();
+
+            reference.transform.SetPositionAndRotation(
+                handPose.position + handPose.rotation * pointerOffset,
+                handPose.rotation
+            );
         }
 
         public static GameObject CreateMenu()
@@ -3286,6 +3308,10 @@ namespace Seralyth.Menu
                 rotModify += new Vector3(-90f, 90f, -90f);
                 menu.transform.rotation = Quaternion.Euler(rotModify);
             }
+
+            if (reference != null)
+                UpdateReferenceTransform();
+
             if (isKeyboardCondition)
             {
                 GetObject("Shoulder Camera").transform.Find("CM vcam1").gameObject.SetActive(false);
