@@ -1,0 +1,21 @@
+<Window x:Class="ShutdownAnimator.LoadingWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterScreen"
+        Background="#05070C"
+        Width="720"
+        Height="405"
+        Loaded="Window_Loaded"
+        KeyDown="Window_KeyDown">
+    <Grid ClipToBounds="True">
+        <MediaElement x:Name="VideoPlayer"
+                      LoadedBehavior="Manual"
+                      UnloadedBehavior="Stop"
+                      Stretch="UniformToFill"
+                      Volume="1"
+                      Opacity="0"/>
+    </Grid>
+</Window>

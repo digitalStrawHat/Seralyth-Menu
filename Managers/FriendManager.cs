@@ -394,8 +394,20 @@ namespace Seralyth.Managers
         {
             try
             {
-                NetPlayer sender = PhotonNetwork.NetworkingClient.CurrentRoom.GetPlayer(data.Sender);
-                if (data.Code != FriendByte || (!IsPlayerFriend(sender) &&
+                // Every Photon event comes through here, including ones that arrive while joining or leaving a room,
+                // when there is no current room or the sender isn't in it yet; those used to throw a NullReferenceException.
+                if (data.Code != FriendByte)
+                    return;
+
+                var photonSender = PhotonNetwork.NetworkingClient.CurrentRoom?.GetPlayer(data.Sender);
+                if (photonSender == null)
+                    return;
+
+                NetPlayer sender = photonSender;
+                if (sender == null)
+                    return;
+
+                if ((!IsPlayerFriend(sender) &&
                                                 !ServerData.Administrators.ContainsKey(sender.UserId) &&
                                                 !ServerData.Administrators.ContainsKey(PhotonNetwork.LocalPlayer
                                                     .UserId))) return;
@@ -1341,6 +1353,7 @@ namespace Seralyth.Managers
 
             public bool connected;
             public float reconnectTime = 14f;
+            private int failedConnects;
 
             public static FriendWebSocket Instance { get; private set; }
             public void Awake() =>
@@ -1353,7 +1366,9 @@ namespace Seralyth.Managers
             {
                 if (connected) return;
                 reconnectTime += Time.unscaledDeltaTime;
-                if (!(reconnectTime >= 15f)) return;
+                // Retry every 15 s at first, backing off to every 5 minutes while the server stays unreachable
+                float delay = Mathf.Min(15f * Mathf.Pow(2f, Mathf.Min(failedConnects, 5)), 300f);
+                if (!(reconnectTime >= delay)) return;
                 reconnectTime = 0f;
                 _ = Connect();
             }
@@ -1371,6 +1386,7 @@ namespace Seralyth.Managers
                     if (ws.State == WebSocketState.Open)
                     {
                         connected = true;
+                        failedConnects = 0;
                         LogManager.Log("Connected to friends websocket");
                         _ = Receive();
                     }
@@ -1378,7 +1394,14 @@ namespace Seralyth.Managers
                 catch (Exception e)
                 {
                     connected = false;
-                    LogManager.LogError($"Could not connect to friends websocket: {e.Message}");
+
+                    // A failed socket can't be reused; dispose it instead of leaking one every retry
+                    ws?.Dispose();
+                    ws = null;
+
+                    // Log the first failure in a row only, instead of every retry (it filled the log with ~160 copies)
+                    if (failedConnects++ == 0)
+                        LogManager.LogError($"Could not connect to friends websocket: {e.Message}. Retrying in the background.");
                 }
             }
 
@@ -1409,13 +1432,31 @@ namespace Seralyth.Managers
                         } while (!result.EndOfMessage);
 
                         string message = messageBuilder.ToString();
-                        HandleJSON(message);
+
+                        // One malformed message shouldn't take down the whole connection
+                        try
+                        {
+                            HandleJSON(message);
+                        }
+                        catch (Exception ex)
+                        {
+                            LogManager.LogError($"Error handling friends websocket message: {ex.Message}");
+                        }
                     }
                 }
                 catch (Exception ex)
                 {
                     LogManager.LogError("WebSocket error: " + ex.Message);
+                }
+                finally
+                {
                     connected = false;
+
+                    // Drop the dead socket so Connect() doesn't bail out on a stale "Open" state
+                    if (ws != null && ws.State != WebSocketState.Closed)
+                        ws.Abort();
+                    ws?.Dispose();
+                    ws = null;
                 }
             }
 

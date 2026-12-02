@@ -47,14 +47,22 @@ namespace Seralyth
 
             PatchHandler.PatchAll(true);
 
-            if (File.Exists($"{PluginInfo.BaseDirectory}/Seralyth_Preferences.txt"))
+            try
             {
-                if (File.ReadAllLines($"{PluginInfo.BaseDirectory}/Seralyth_Preferences.txt")[0]
-                    .Split(";;")
-                    .Contains("Accept TOS"))
+                if (File.Exists($"{PluginInfo.BaseDirectory}/Seralyth_Preferences.txt"))
                 {
-                    TOSPatches.enabled = true;
+                    string[] preferenceLines = File.ReadAllLines($"{PluginInfo.BaseDirectory}/Seralyth_Preferences.txt");
+                    if (preferenceLines.Length > 0 && preferenceLines[0]
+                        .Split(";;")
+                        .Contains("Accept TOS"))
+                    {
+                        TOSPatches.enabled = true;
+                    }
                 }
+            }
+            catch (Exception exc)
+            {
+                LogManager.LogError($"Error reading preferences on startup: {exc.Message}");
             }
 
             if (File.Exists($"{PluginInfo.BaseDirectory}/Seralyth_DisableTelemetry.txt"))

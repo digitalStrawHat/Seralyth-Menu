@@ -398,6 +398,8 @@ namespace Seralyth.Managers
             CreateObjectBoard(scene.name, config.GameObjectPath, config.Position, config.Rotation, config.Scale);
         }
 
+        private readonly HashSet<string> missingBoardParents = new HashSet<string>();
+
         public void CreateObjectBoard(string scene, string gameObject, Vector3? position = null, Vector3? rotation = null, Vector3? scale = null)
         {
             try
@@ -410,8 +412,18 @@ namespace Seralyth.Managers
                     objectBoards.Remove(scene);
                 }
 
+                // The board hangs off an object in the map. If a game update renamed or moved that object, the plane used
+                // to be created anyway and then left behind at the world origin when setting its parent threw.
+                GameObject parent = GetObject(gameObject);
+                if (parent == null)
+                {
+                    if (missingBoardParents.Add(scene))
+                        LogManager.LogWarning($"No custom board for scene {scene}: couldn't find {gameObject} (the map may have changed).");
+                    return;
+                }
+
                 GameObject board = GameObject.CreatePrimitive(PrimitiveType.Plane);
-                board.transform.parent = GetObject(gameObject).transform;
+                board.transform.parent = parent.transform;
                 board.transform.localPosition = position ?? new Vector3(-22.1964f, -34.9f, 0.57f);
                 board.transform.localRotation = Quaternion.Euler(rotation ?? new Vector3(270f, 0f, 0f));
                 board.transform.localScale = scale ?? new Vector3(21.6f, 2.4f, 22f);

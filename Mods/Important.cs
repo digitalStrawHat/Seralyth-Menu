@@ -721,7 +721,8 @@ exit";
             {
                 HandRayController.DisableHandRays();
 
-                PrivateUIRoom.overlayForcedActive = false;
+                // overlayForcedActive is now derived from overlayForcedSources, which includes the k-ID and
+                // Virtual Stump consent screens; those are intentionally left alone
                 PrivateUIRoom.StopOverlay();
 
                 if (!TOSPatches.enabled)

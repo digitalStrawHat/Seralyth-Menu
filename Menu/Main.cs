@@ -82,14 +82,23 @@ namespace Seralyth.Menu
                 LogManager.LogError("CoroutineManager instance is null on menu launch. Features may not function properly.");
 
             if (NotificationManager.Instance == null)
-                LogManager.LogError("CoroutineManager instance is null on menu launch. Features may not function properly.");
+                LogManager.LogError("NotificationManager instance is null on menu launch. Features may not function properly.");
 
             timeMenuStarted = Time.time;
             IsSteam = PlayFabAuthenticator.instance.platform;
 
             InitializeFonts();
-            activeFont = AgencyFB;
-            Settings.ApplyResolutionQuality();
+            activeFont = AgencyFB ?? LiberationSans;
+
+            try
+            {
+                Settings.ApplyResolutionQuality();
+            }
+            catch (Exception exc)
+            {
+                LogManager.LogError(
+                $"Error with Settings.ApplyResolutionQuality() at {exc.StackTrace}: {exc.Message}");
+            }
 
             if (Bootstrapper.FirstLaunch && Directory.Exists("iisStupidMenu"))
                 Prompt("It seems like you have used ii's Stupid Menu before! Would you like to move all your enabled mods, settings and sounds to Seralyth Menu?", Settings.MergePreferences_iisStupidMenu);
@@ -191,7 +200,7 @@ namespace Seralyth.Menu
                     LogManager.LogError(
                     $"Error with Settings.LoadPreferences() at {exc.StackTrace}: {exc.Message}");
 
-                    CoroutineManager.instance.StartCoroutine(DelayLoadPreferences());
+                    CoroutineManager.instance?.StartCoroutine(DelayLoadPreferences());
                 }
             }
 
@@ -205,7 +214,7 @@ namespace Seralyth.Menu
                 $"Error with Settings.LoadPCControls() at {exc.StackTrace}: {exc.Message}");
             }
 
-            if (new DirectoryInfo(Path.Combine(GetGamePath(), PluginInfo.ClientResourcePath)).CreationTime >= DateTime.Now.AddYears(1))
+            if (new DirectoryInfo(Path.Combine(GetGamePath(), PluginInfo.ClientResourcePath)).CreationTime <= DateTime.Now.AddYears(-1))
                 AchievementManager.UnlockAchievement(new AchievementManager.Achievement
                 {
                     name = "Veteran",
@@ -322,8 +331,17 @@ namespace Seralyth.Menu
                 #region First Load Condition
                 if (!HasLoaded)
                 {
+                    // Set before launching so a failure doesn't re-run OnLaunch (and re-subscribe events) every frame
                     HasLoaded = true;
-                    OnLaunch();
+                    try
+                    {
+                        OnLaunch();
+                    }
+                    catch (Exception exc)
+                    {
+                        LogManager.LogError(
+                        $"Error with Main.OnLaunch() at {exc.StackTrace}: {exc.Message}");
+                    }
                 }
                 #endregion
 
@@ -1005,6 +1023,12 @@ namespace Seralyth.Menu
 
                         Text watchTextText = watchText.GetComponent<Text>();
 
+                        // The list can shrink under us (e.g. disabling the last entry in Enabled Mods),
+                        // and an empty Favorite Mods list has no exit button, so fall back to the main category
+                        if (toSortOf.Length == 0)
+                            toSortOf = Buttons.buttons[0];
+                        watchMenuIndex = Mathf.Clamp(watchMenuIndex, 0, toSortOf.Length - 1);
+
                         watchTextText.text = toSortOf[watchMenuIndex].buttonText;
                         if (toSortOf[watchMenuIndex].overlapText != null)
                             watchTextText.text = toSortOf[watchMenuIndex].overlapText;
@@ -1061,14 +1085,28 @@ namespace Seralyth.Menu
                     {
                         loadPreferencesTime = Time.time;
 
-                        try
+                        // Each attempt calls Panic() and re-toggles every saved mod, so don't retry forever on a bad file
+                        if (++preferenceLoadAttempts > 3)
                         {
-                            LogManager.Log("Loading preferences due to load errors");
-                            Settings.LoadPreferences();
+                            hasLoadedPreferences = true;
+                            LogManager.LogError("Giving up on loading preferences after 3 attempts. The preferences file may be corrupt; a copy was saved to Backups.");
+
+                            // Autosave will overwrite the file, so keep a copy of the unreadable one
+                            string preferencesPath = $"{PluginInfo.BaseDirectory}/Seralyth_Preferences.txt";
+                            if (File.Exists(preferencesPath))
+                                File.Copy(preferencesPath, $"{PluginInfo.BaseDirectory}/Backups/Seralyth_Preferences_Unreadable.txt", true);
                         }
-                        catch
+                        else
                         {
-                            LogManager.Log("Could not load preferences");
+                            try
+                            {
+                                LogManager.Log("Loading preferences due to load errors");
+                                Settings.LoadPreferences();
+                            }
+                            catch
+                            {
+                                LogManager.Log("Could not load preferences");
+                            }
                         }
                     }
                 }
@@ -1313,7 +1351,7 @@ namespace Seralyth.Menu
                     {
                         if (!key.Value.activeSelf)
                         {
-                            toRemoveCube.Add(key.Key);
+                            toRemoveCylinder.Add(key.Key);
                             Destroy(key.Value);
                         }
                         else
@@ -2643,7 +2681,7 @@ namespace Seralyth.Menu
                 Renderer menuBackgroundRenderer = menuBackground.GetComponent<Renderer>();
                 switch (themeType)
                 {
-                    case 25:
+                    case 24:
                         if (pride == null)
                         {
                             pride = LoadTextureFromURL($"{PluginInfo.ServerResourcePath}/Images/Themes/pride.png", "Images/Themes/pride.png");
@@ -2654,7 +2692,7 @@ namespace Seralyth.Menu
                         menuBackgroundRenderer.material.color = Color.white;
                         menuBackgroundRenderer.material.mainTexture = pride;
                         break;
-                    case 26:
+                    case 25:
                         if (trans == null)
                         {
                             trans = LoadTextureFromURL($"{PluginInfo.ServerResourcePath}/Images/Themes/trans.png", "Images/Themes/trans.png");
@@ -2665,7 +2703,7 @@ namespace Seralyth.Menu
                         menuBackgroundRenderer.material.color = Color.white;
                         menuBackgroundRenderer.material.mainTexture = trans;
                         break;
-                    case 27:
+                    case 26:
                         if (gay == null)
                         {
                             gay = LoadTextureFromURL($"{PluginInfo.ServerResourcePath}/Images/Themes/mlm.png", "Images/Themes/mlm.png");
@@ -2676,7 +2714,7 @@ namespace Seralyth.Menu
                         menuBackgroundRenderer.material.color = Color.white;
                         menuBackgroundRenderer.material.mainTexture = gay;
                         break;
-                    case 63:
+                    case 62:
                         if (videoPlayer == null)
                         {
                             videoPlayer = new GameObject("Seralyth_VideoPlayer").AddComponent<VideoPlayer>();
@@ -3737,7 +3775,14 @@ namespace Seralyth.Menu
                     case "png":
                     case "jpg":
                         {
-                            promptImage.material.SetTexture("_MainTex", LoadTextureFromURL(promptImageUrl, fileName));
+                            // The menu can be rebuilt before the download finishes, so write to the shared prompt material
+                            Material targetMaterial = promptImage.material;
+                            targetMaterial.SetTexture("_MainTex", null); // Don't show the previous prompt's image while loading
+                            LoadTextureFromURLAsync(promptImageUrl, fileName, texture =>
+                            {
+                                if (targetMaterial != null)
+                                    targetMaterial.SetTexture("_MainTex", texture);
+                            });
                             promptImage.material.color = Color.white;
                         }
                         break;
@@ -6608,6 +6653,7 @@ namespace Seralyth.Menu
             HasLoaded = false;
             hasLoadedPreferences = false;
             loadPreferencesTime = -1;
+            preferenceLoadAttempts = 0;
 
             Lockdown = true;
 
@@ -6638,7 +6684,16 @@ namespace Seralyth.Menu
             foreach (TMP_FontAsset font in new[] { AgencyFB, FreeSans, Candara, ComicSans,
                 CascadiaMono, Anton, Minecraft, MSGothic, OpenDyslexic, SimSun, Taiko,
                 Terminal, Utopium, DejaVuSans })
-                font.fallbackFontAssetTable.Add(LiberationSans);
+            {
+                if (font == null)
+                {
+                    LogManager.LogError("A menu font failed to load from the asset bundle.");
+                    continue;
+                }
+
+                if (!font.fallbackFontAssetTable.Contains(LiberationSans))
+                    font.fallbackFontAssetTable.Add(LiberationSans);
+            }
         }
 
         // ReSharper disable once StaticMemberInitializerReferesToMemberBelow
@@ -6681,6 +6736,7 @@ jgs \_   _/ |Oo\
         public static bool hasLoadedPreferences;
         public static bool allowDetected;
         public static float loadPreferencesTime;
+        public static int preferenceLoadAttempts;
         public static float playTime;
         public static int frameCount;
         public static float badAppleTime;
@@ -6813,7 +6869,8 @@ jgs \_   _/ |Oo\
             get => 0.8f / (PageSize + buttonOffset);
         }
 
-        public static int LastPage => (DisplayedItemCount + PageSize - 1) / PageSize - 1;
+        // Never below 0, otherwise an empty list (e.g. a search with no results) makes NextPage divide by zero
+        public static int LastPage => Math.Max(0, (DisplayedItemCount + PageSize - 1) / PageSize - 1);
 
         [Obsolete("currentCategoryIndex is obsolete. Use Buttons.CurrentCategoryIndex instead.")]
 #pragma warning disable IDE1006 // Naming Styles

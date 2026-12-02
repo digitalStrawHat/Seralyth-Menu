@@ -149,6 +149,7 @@ namespace Seralyth.Mods
                     break;
                 case 4:
                     UpdateClipColliders(false);
+                    platform.GetComponent<Collider>().enabled = true;
                     break;
                 case 5:
                     platform.AddComponent<GorillaSurfaceOverride>().overrideIndex = 29;
@@ -221,6 +222,7 @@ namespace Seralyth.Mods
 
         public static GameObject leftplat;
         public static GameObject rightplat;
+        private static readonly HashSet<Collider> disabledClipColliders = new HashSet<Collider>();
         public static void ProcessPlatform(bool left, bool value)
         {
             GameObject platform = left ? leftplat : rightplat;
@@ -2898,10 +2900,54 @@ namespace Seralyth.Mods
             playspace.enabled = false;
         }
 
+        private static bool ShouldToggleClipCollider(Collider collider)
+        {
+            if (collider == null || collider.isTrigger)
+                return false;
+
+            Transform root = collider.transform.root;
+
+            if (GTPlayer.Instance != null && root == GTPlayer.Instance.transform.root)
+                return false;
+
+            if (GorillaTagger.Instance != null && root == GorillaTagger.Instance.transform.root)
+                return false;
+
+            if (VRRig.LocalRig != null && root == VRRig.LocalRig.transform.root)
+                return false;
+
+            if (menu != null && root == menu.transform.root)
+                return false;
+
+            if (Bootstrapper.Loader != null && root == Bootstrapper.Loader.transform.root)
+                return false;
+
+            return true;
+        }
+
         public static void UpdateClipColliders(bool enabled)
         {
-            foreach (MeshCollider v in Resources.FindObjectsOfTypeAll<MeshCollider>())
-                v.enabled = enabled;
+            if (!enabled)
+            {
+                foreach (Collider collider in Resources.FindObjectsOfTypeAll<Collider>())
+                {
+                    if (!ShouldToggleClipCollider(collider) || !collider.enabled)
+                        continue;
+
+                    collider.enabled = false;
+                    disabledClipColliders.Add(collider);
+                }
+
+                return;
+            }
+
+            foreach (Collider collider in disabledClipColliders.ToArray())
+            {
+                if (collider != null)
+                    collider.enabled = true;
+            }
+
+            disabledClipColliders.Clear();
         }
 
         public static void Noclip()
@@ -4574,26 +4620,36 @@ namespace Seralyth.Mods
                 Object.Destroy(airSwimPart);
         }
 
-        public static void SetSwimSpeed(float speed = 3f) =>
-            GTPlayer.Instance.swimmingParams.swimmingVelocityOutOfWaterDrainRate = speed;
+        // The game now keeps one set of swimming parameters per liquid type, so apply changes to all of them
+        public static void SetSwimSpeed(float speed = 3f)
+        {
+            foreach (var swimmingParams in GTPlayer.Instance.swimmingParamsList)
+                swimmingParams.swimmingVelocityOutOfWaterDrainRate = speed;
+        }
 
-        private static float? waterSurfaceJumpAmount;
-        private static float? waterSurfaceJumpMaxSpeed;
+        private static readonly Dictionary<GorillaLocomotion.Swimming.PlayerSwimmingParameters, (float amount, float maxSpeed)> originalWaterSurfaceJump = new Dictionary<GorillaLocomotion.Swimming.PlayerSwimmingParameters, (float amount, float maxSpeed)>();
         public static void WaterRunHelper(bool enable)
         {
-            if (enable)
+            foreach (var swimmingParams in GTPlayer.Instance.swimmingParamsList)
             {
-                waterSurfaceJumpAmount = GTPlayer.Instance.swimmingParams.waterSurfaceJumpAmount;
-                waterSurfaceJumpMaxSpeed = GTPlayer.Instance.swimmingParams.waterSurfaceJumpMaxSpeed;
+                if (enable)
+                {
+                    if (!originalWaterSurfaceJump.ContainsKey(swimmingParams))
+                        originalWaterSurfaceJump[swimmingParams] = (swimmingParams.waterSurfaceJumpAmount, swimmingParams.waterSurfaceJumpMaxSpeed);
 
-                GTPlayer.Instance.swimmingParams.waterSurfaceJumpAmount = 1.25f;
-                GTPlayer.Instance.swimmingParams.waterSurfaceJumpMaxSpeed = 4.333f;
+                    swimmingParams.waterSurfaceJumpAmount = 1.25f;
+                    swimmingParams.waterSurfaceJumpMaxSpeed = 4.333f;
+                }
+                else
+                {
+                    (float amount, float maxSpeed) = originalWaterSurfaceJump.TryGetValue(swimmingParams, out var original) ? original : (0.6f, 1f);
+                    swimmingParams.waterSurfaceJumpAmount = amount;
+                    swimmingParams.waterSurfaceJumpMaxSpeed = maxSpeed;
+                }
             }
-            else
-            {
-                GTPlayer.Instance.swimmingParams.waterSurfaceJumpAmount = waterSurfaceJumpAmount ?? 0.6f;
-                GTPlayer.Instance.swimmingParams.waterSurfaceJumpMaxSpeed = waterSurfaceJumpMaxSpeed ?? 1f;
-            }
+
+            if (!enable)
+                originalWaterSurfaceJump.Clear();
         }
 
         public static void PiggybackGun()

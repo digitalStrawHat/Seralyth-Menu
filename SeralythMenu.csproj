@@ -15,6 +15,16 @@
     <StartArguments>steam://run/1533390</StartArguments>
   </PropertyGroup>
 
+  <!-- App\ShutdownAnimator is a separate WPF project with its own .csproj; don't compile it into the menu -->
+  <ItemGroup>
+    <Compile Remove="App\**" />
+    <EmbeddedResource Remove="App\**" />
+    <None Remove="App\**" />
+    <Compile Remove="ShaderBundle\**" />
+    <EmbeddedResource Remove="ShaderBundle\**" />
+    <None Remove="ShaderBundle\**" />
+  </ItemGroup>
+
   <ItemGroup>
     <None Remove="LICENSE" />
     <None Remove="Resources\Client\*" />

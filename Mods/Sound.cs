@@ -328,7 +328,7 @@ namespace Seralyth.Mods
             }
         }
 
-        private static readonly Dictionary<ButtonInfo, (Guid id, AudioClip clip, bool seen)> activeSounds = new Dictionary<ButtonInfo, (Guid id, AudioClip clip, bool seen)>();
+        private static readonly Dictionary<ButtonInfo, (Guid id, AudioClip clip, bool seen, float resetTime)> activeSounds = new Dictionary<ButtonInfo, (Guid id, AudioClip clip, bool seen, float resetTime)>();
 
         public static void PlaySoundboardSound(object file, ButtonInfo info, bool loopAudio, bool bind)
         {
@@ -366,7 +366,8 @@ namespace Seralyth.Mods
                     if (RecorderPatch.enabled)
                     {
                         Guid id = VoiceManager.Get().AudioClip(clip, false);
-                        activeSounds[info] = (id, clip, false);
+                        float resetTime = Time.time + (clip.length / Mathf.Max(VoiceManager.Get().ClipPitch, 0.1f)) + 0.5f;
+                        activeSounds[info] = (id, clip, false, resetTime);
                     }
                 }
 
@@ -380,11 +381,11 @@ namespace Seralyth.Mods
 
                     if (existsNow)
                     {
-                        activeSounds[key] = (data.id, data.clip, true);
+                        activeSounds[key] = (data.id, data.clip, true, data.resetTime);
                         continue;
                     }
 
-                    if (data.seen)
+                    if (data.seen || Time.time > data.resetTime)
                     {
                         AudioClip finishedClip = data.clip;
                         activeSounds.Remove(key);
@@ -392,7 +393,8 @@ namespace Seralyth.Mods
                         if (loopAudio)
                         {
                             Guid newId = VoiceManager.Get().AudioClip(finishedClip, false);
-                            activeSounds[key] = (newId, finishedClip, false);
+                            float resetTime = Time.time + (finishedClip.length / Mathf.Max(VoiceManager.Get().ClipPitch, 0.1f)) + 0.5f;
+                            activeSounds[key] = (newId, finishedClip, false, resetTime);
                         }
                         else if (key.enabled)
                         {

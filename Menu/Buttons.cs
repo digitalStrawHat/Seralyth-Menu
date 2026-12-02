@@ -861,6 +861,23 @@ namespace Seralyth.Menu
             new[] { // Visual Mods [11]
                 new ButtonInfo { buttonText = "Exit Visual Mods", method =() => CurrentCategoryName = "Main", isTogglable = false, toolTip = "Returns you back to the main page."},
 
+                new ButtonInfo { buttonText = "Soft Shadows", method = DynamicShadows.SoftShadows, disableMethod = DynamicShadows.DisableSoftShadows, toolTip = "Draws soft shadows on the ground under players and nearby moving objects. Only you can see them."},
+                new ButtonInfo { buttonText = "Player Soft Shadows Only", enableMethod =() => DynamicShadows.includeObjects = false, disableMethod =() => DynamicShadows.includeObjects = true, toolTip = "Limits soft shadows to players, which is cheaper than also shading objects."},
+                new ButtonInfo { buttonText = "Shaped Shadows (Sun/Moon)", enableMethod =() => DynamicShadows.shapedShadows = true, disableMethod =() => DynamicShadows.shapedShadows = false, toolTip = "Makes soft shadows take the shape of each player and point away from the sky point. Turn on Soft Shadows too."},
+                new ButtonInfo { buttonText = "Set Sky Point (Look At Sun/Moon)", method = DynamicShadows.AimSkyPoint, isTogglable = false, toolTip = "Gives you 3 seconds to look at the sun or moon, then saves it for the current time of day."},
+                new ButtonInfo { buttonText = "Show Sky Point", method = DynamicShadows.ShowSkyPoint, disableMethod = DynamicShadows.HideSkyPoint, toolTip = "Shows a marker where shadows think the sun or moon is, so you can check it lines up."},
+                new ButtonInfo { buttonText = "Sky Point Info", method = DynamicShadows.SkyPointInfo, isTogglable = false, toolTip = "Tells you where the sky point is and whether it was saved or estimated."},
+                new ButtonInfo { buttonText = "Clear Sky Points", method = DynamicShadows.ClearSkyPoints, isTogglable = false, toolTip = "Forgets every saved sun and moon position."},
+                new ButtonInfo { buttonText = "Change Light Point Brightness", overlapText = "Change Light Point Brightness <color=grey>[</color><color=green>7</color><color=grey>]</color> <color=grey>(8 m)</color>", method =() => DynamicShadows.ChangeLightBrightness(), enableMethod =() => DynamicShadows.ChangeLightBrightness(), disableMethod =() => DynamicShadows.ChangeLightBrightness(false), incremental = true, isTogglable = false, toolTip = "Sets how bright the next light point you place is. 7 is normal; brighter lights cast shadows from further away (15 reaches about 17 m)."},
+                new ButtonInfo { buttonText = "Light Point Gun", method = DynamicShadows.LightPointGun, toolTip = "Aim at a lamp or light bulb and pull the trigger to mark it. With Shaped Shadows on, things near it cast a shadow away from it."},
+                new ButtonInfo { buttonText = "Add Light Point At Hand", method = DynamicShadows.AddLightPointAtHand, isTogglable = false, toolTip = "Marks a light point where your right hand is. Hold your hand at the lamp, then press this."},
+                new ButtonInfo { buttonText = "Show Light Points", method = DynamicShadows.ShowLightPoints, disableMethod = DynamicShadows.HideLightPoints, toolTip = "Shows a small glowing ball on every light point you've marked."},
+                new ButtonInfo { buttonText = "Remove Nearest Light Point", method = DynamicShadows.RemoveNearestLightPoint, isTogglable = false, toolTip = "Removes the light point closest to you (within 10 m)."},
+                new ButtonInfo { buttonText = "Clear Light Points", method = DynamicShadows.ClearLightPoints, isTogglable = false, toolTip = "Removes every light point you've marked."},
+                new ButtonInfo { buttonText = "God Rays (Prototype)", enableMethod = DynamicShadows.EnableGodRays, method = DynamicShadows.GodRays, disableMethod = DynamicShadows.DisableGodRays, toolTip = "Adds beams of light from the sun or moon that get cut off by trees, buildings and players. Uses your sky point if you've set one."},
+                new ButtonInfo { buttonText = "Ray Traced Shadows", enableMethod = DynamicShadows.EnableRayTracedShadows, method = DynamicShadows.RayTracedShadows, disableMethod = DynamicShadows.DisableRayTracedShadows, toolTip = "Traces rays from every pixel towards the sun, moon and light points for soft, correctly shaped shadows on everything. Turn off Soft Shadows while using it."},
+                new ButtonInfo { buttonText = "Realtime Shadows (Experimental)", enableMethod = DynamicShadows.EnableRealtimeShadows, method = DynamicShadows.RealtimeShadows, disableMethod = DynamicShadows.DisableRealtimeShadows, toolTip = "Turns on Unity's realtime sun shadows. Only shows on surfaces that support them, and costs more performance."},
+
                 new ButtonInfo { buttonText = "Morning Time", method =() => BetterDayNightManager.instance.SetTimeOfDay(1), toolTip = "Sets your time of day to morning."},
                 new ButtonInfo { buttonText = "Day Time", method =() => BetterDayNightManager.instance.SetTimeOfDay(3), toolTip = "Sets your time of day to daytime."},
                 new ButtonInfo { buttonText = "Evening Time", method =() => BetterDayNightManager.instance.SetTimeOfDay(7), toolTip = "Sets your time of day to evening."},
@@ -1030,6 +1047,7 @@ namespace Seralyth.Menu
                 new ButtonInfo { buttonText = "Exit Fun Mods", method =() => CurrentCategoryName = "Main", isTogglable = false, toolTip = "Returns you back to the main page."},
 
                 new ButtonInfo { buttonText = "Custom Maps", method =() => CurrentCategoryName = "Custom Maps", isTogglable = false, toolTip = "Opens the custom maps tab."},
+                new ButtonInfo { buttonText = "Autopilot Mods", method =() => CurrentCategoryName = "Autopilot", isTogglable = false, toolTip = "Opens the autopilot, which walks your gorilla through a list of goals."},
 
                 new ButtonInfo { buttonText = "Upside Down Head", method = Fun.UpsideDownHead, disableMethod = Fun.FixHead, toolTip = "Flips your head upside down on the Z axis."},
                 new ButtonInfo { buttonText = "Backwards Head", method = Fun.BackwardsHead, disableMethod = Fun.FixHead, toolTip = "Rotates your head 180 degrees on the Y axis."},
@@ -1595,7 +1613,7 @@ namespace Seralyth.Menu
                 new ButtonInfo { buttonText = "Custom Name Cycle", enableMethod = Fun.EnableCustomNameCycle, method =() => Fun.NameCycle(Fun.names), toolTip = "Sets your name on a loop to whatever's in the file." },
                 new ButtonInfo { buttonText = "Animated Name", method = Fun.AnimatedName, disableMethod =() => { ChangeName(Fun.name); Fun.name = null;  }, toolTip = "Animates your current username." },
 
-                new ButtonInfo { buttonText = "Strobe Color", overlapText = "Flash Color", method = Fun.FlashColor, toolTip = "Makes your character flash." },
+                new ButtonInfo { buttonText = "Flash Color", method = Fun.FlashColor, toolTip = "Makes your character flash." },
                 new ButtonInfo { buttonText = "Strobe Color", method = Fun.StrobeColor, toolTip = "Makes your character random colors." },
                 new ButtonInfo { buttonText = "Rainbow Color", method = Fun.RainbowColor, toolTip = "Makes your character rainbow." },
                 new ButtonInfo { buttonText = "Hard Rainbow Color", method = Fun.HardRainbowColor, toolTip = "Makes your character flash from red, green, blue, and magenta." },
@@ -2709,6 +2727,31 @@ namespace Seralyth.Menu
                 new ButtonInfo { buttonText = "High Pitch Microphone", enableMethod =() => Fun.SetMicrophonePitch(1.5f), disableMethod =() => Fun.SetMicrophonePitch(1f), toolTip = "Makes your microphone high pitched."},
                 new ButtonInfo { buttonText = "Low Pitch Microphone", enableMethod =() => Fun.SetMicrophonePitch(0.8f), disableMethod =() => Fun.SetMicrophonePitch(1f), toolTip = "Makes your microphone low pitched."},
                 new ButtonInfo { buttonText = "Very Low Pitch Microphone", enableMethod =() => Fun.SetMicrophonePitch(0.5f), disableMethod =() => Fun.SetMicrophonePitch(1f), toolTip = "Makes your microphone very very low pitched."},
+            },
+
+            new[] // Autopilot [50]
+            {
+                new ButtonInfo { buttonText = "Exit Autopilot", method =() => CurrentCategoryName = "Fun Mods", isTogglable = false, toolTip = "Returns you back to the fun mods."},
+                new ButtonInfo { buttonText = "Autopilot", enableMethod = Autopilot.Enable, method = Autopilot.Update, disableMethod = Autopilot.Disable, toolTip = "Walks your gorilla through the queued goals. Only works in private rooms or when not in a room."},
+                new ButtonInfo { buttonText = "Loop Autopilot Goals", enableMethod =() => Autopilot.loopGoals = true, disableMethod =() => Autopilot.loopGoals = false, toolTip = "Restarts the goal list once every goal is done."},
+                new ButtonInfo { buttonText = "Hide Autopilot Target", enableMethod =() => Autopilot.showTarget = false, disableMethod =() => Autopilot.showTarget = true, toolTip = "Hides the purple marker showing where the autopilot is heading."},
+
+                new ButtonInfo { buttonText = "Save Autopilot Waypoint", method = Autopilot.AddWaypoint, isTogglable = false, toolTip = "Saves where you're standing as a waypoint."},
+                new ButtonInfo { buttonText = "Clear Autopilot Waypoints", method = Autopilot.ClearWaypoints, isTogglable = false, toolTip = "Deletes all saved waypoints."},
+
+                new ButtonInfo { buttonText = "Goal: Go To Last Waypoint", method = Autopilot.AddGoToLastWaypoint, isTogglable = false, toolTip = "Queues a goal to walk to the most recently saved waypoint."},
+                new ButtonInfo { buttonText = "Goal: Patrol Waypoints", method = Autopilot.AddPatrol, isTogglable = false, toolTip = "Queues a goal to walk between all saved waypoints 3 times."},
+                new ButtonInfo { buttonText = "Goal: Follow Nearest Player", method =() => Autopilot.AddGoal(new Autopilot.FollowPlayerGoal(30f)), isTogglable = false, toolTip = "Queues a goal to follow the nearest player for 30 seconds."},
+                new ButtonInfo { buttonText = "Goal: Wander", method =() => Autopilot.AddGoal(new Autopilot.WanderGoal(30f)), isTogglable = false, toolTip = "Queues a goal to wander around nearby for 30 seconds."},
+                new ButtonInfo { buttonText = "Goal: Wait", method =() => Autopilot.AddGoal(new Autopilot.WaitGoal(5f)), isTogglable = false, toolTip = "Queues a goal to stand still for 5 seconds."},
+                new ButtonInfo { buttonText = "Goal: Return Home", method = Autopilot.AddReturnHome, isTogglable = false, toolTip = "Queues a goal to walk back to where the autopilot was turned on."},
+                new ButtonInfo { buttonText = "Clear Autopilot Goals", method = Autopilot.ClearGoals, isTogglable = false, toolTip = "Removes every queued goal."},
+
+                new ButtonInfo { buttonText = "Learn From My Walking", method = Autopilot.LearnFromWalking, disableMethod = Autopilot.StopLearningFromWalking, toolTip = "Teaches the autopilot routes as you walk around yourself."},
+                new ButtonInfo { buttonText = "Show Learned Map", method = Autopilot.ShowLearnedMap, disableMethod = Autopilot.HideLearnedMap, toolTip = "Shows what the autopilot has learned nearby: green for known routes, red for trouble spots."},
+                new ButtonInfo { buttonText = "Show Hand Contacts", enableMethod =() => Autopilot.showHandContacts = true, disableMethod =() => { Autopilot.showHandContacts = false; Autopilot.HideHandContacts(); }, toolTip = "Flashes a dot wherever the autopilot's hands touch a surface: green for left, blue for right."},
+                new ButtonInfo { buttonText = "Autopilot Memory Info", method = Autopilot.ShowMemoryInfo, isTogglable = false, toolTip = "Shows how much the autopilot has learned."},
+                new ButtonInfo { buttonText = "Forget Autopilot Memory", method = Autopilot.ForgetMemory, isTogglable = false, toolTip = "Erases everything the autopilot has learned."},
             }
         };
 
@@ -2762,7 +2805,8 @@ namespace Seralyth.Menu
             "Mod List",
             "Patreon Mods",
             "Patreon Settings",
-            "Voice Changers"
+            "Voice Changers",
+            "Autopilot"
         };
 
         public static int _currentCategoryIndex;

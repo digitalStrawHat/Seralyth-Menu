@@ -124,16 +124,30 @@ namespace Seralyth.Managers
             if (name.Contains(".."))
                 name = name.Replace("..", "");
 
-            string filename = url.Split("/")[^1];
+            // The file name comes from the URL, so strip any path components (including backslashes, which are
+            // separators on Windows) to keep the download inside the Plugins folder
+            string filename = SanitizeFileName(Path.GetFileName(url.Split('?')[0].Split('/')[^1].Replace('\\', '/')));
+            if (string.IsNullOrEmpty(filename) || GetFileExtension(filename) != "dll")
+            {
+                NotificationManager.SendNotification("<color=grey>[</color><color=red>ERROR</color><color=grey>]</color> Could not download " + name + ": invalid plugin file name.");
+                return;
+            }
 
-            if (File.Exists($"{PluginInfo.BaseDirectory}/Plugins/" + filename))
-                File.Delete($"{PluginInfo.BaseDirectory}/Plugins/" + filename);
+            string filePath = $"{PluginInfo.BaseDirectory}/Plugins/" + filename;
 
-            WebClient stream = new WebClient();
-            stream.DownloadFile(url, $"{PluginInfo.BaseDirectory}/Plugins/" + filename);
+            // Overwrites only once the download succeeds, so a failed update keeps the existing plugin
+            NotificationManager.SendNotification("<color=grey>[</color><color=purple>PLUGINS</color><color=grey>]</color> Downloading " + name + "...");
+            Seralyth.Utilities.AssetUtilities.DownloadFileAsync(url, filePath, overwrite: true, onComplete: success =>
+            {
+                if (!success)
+                {
+                    NotificationManager.SendNotification("<color=grey>[</color><color=red>ERROR</color><color=grey>]</color> Could not download " + name + ".");
+                    return;
+                }
 
-            LoadPlugins();
-            NotificationManager.SendNotification("<color=grey>[</color><color=green>SUCCESS</color><color=grey>]</color> Successfully downloaded " + name + " to your plugins.");
+                LoadPlugins();
+                NotificationManager.SendNotification("<color=grey>[</color><color=green>SUCCESS</color><color=grey>]</color> Successfully downloaded " + name + " to your plugins.");
+            });
         }
 
         public static void TogglePlugin(Plugin plugin)

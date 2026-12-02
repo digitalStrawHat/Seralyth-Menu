@@ -25,6 +25,7 @@ using Liv.Lck.Telemetry;
 using PlayFab;
 using PlayFab.EventsModels;
 using System.Collections.Generic;
+using System.Reflection;
 using static Seralyth.Patches.PatchHandler;
 
 namespace Seralyth.Patches.Safety
@@ -43,17 +44,29 @@ namespace Seralyth.Patches.Safety
         }
 
         [PatchOnAwake]
-        [HarmonyPatch(typeof(GorillaTelemetry), nameof(GorillaTelemetry.EnqueueTelemetryEventPlayFab))]
+        [HarmonyPatch]
         public class EnqueueTelemetryEventPlayFab
         {
+            private static MethodBase TargetMethod() =>
+                AccessTools.DeclaredMethod(typeof(GorillaTelemetry), "EnqueueTelemetryEventPlayFab");
+
+            private static bool Prepare() =>
+                TargetMethod() != null;
+
             private static bool Prefix(EventContents eventContent) =>
                 !enabled;
         }
 
         [PatchOnAwake]
-        [HarmonyPatch(typeof(GorillaTelemetry), nameof(GorillaTelemetry.FlushPlayFabTelemetry))]
+        [HarmonyPatch]
         public class FlushPlayFabTelemetry
         {
+            private static MethodBase TargetMethod() =>
+                AccessTools.DeclaredMethod(typeof(GorillaTelemetry), "FlushPlayFabTelemetry");
+
+            private static bool Prepare() =>
+                TargetMethod() != null;
+
             private static bool Prefix() =>
                 !enabled;
         }

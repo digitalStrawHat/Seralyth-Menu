@@ -56,7 +56,10 @@ namespace Seralyth.Patches.Menu
                     .Select(x => x.Rig)
                     .FirstOrDefault();
 
-                rotation = Quaternion.LookRotation((targetRig.headMesh.transform.position - position).normalized);
+                if (targetRig == null)
+                    return;
+
+                rotation =Quaternion.LookRotation((targetRig.headMesh.transform.position - position).normalized);
             }
         }
     }

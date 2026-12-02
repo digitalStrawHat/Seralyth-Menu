@@ -214,7 +214,13 @@ namespace Seralyth.Managers
         /// <param name="device">The microphone device to be used in recording.</param>
         public static VoiceManager Get(int loopLength = 1, string device = null)
         {
-            return Instance ??= new VoiceManager(loopLength, device);
+            if (Instance == null)
+                return Instance = new VoiceManager(loopLength, device);
+
+            if (!string.IsNullOrEmpty(device) && Instance.currentDevice != device)
+                Instance.SwitchMicrophone(device);
+
+            return Instance;
         }
 
         /// <summary>
@@ -233,7 +239,7 @@ namespace Seralyth.Managers
             }
 
             if (string.IsNullOrEmpty(device))
-                currentDevice = Microphone.devices[0];
+                currentDevice = null;
             else
             {
                 bool found = false;
@@ -259,27 +265,42 @@ namespace Seralyth.Managers
             if (Microphone.IsRecording(currentDevice))
                 Microphone.End(currentDevice);
 
-            microphoneClip = Microphone.Start(currentDevice, true, loopLength, samplingRate);
+            // Some microphones don't support 48kHz, and Unity can silently record nothing when asked for an
+            // unsupported rate, so clamp to what the device reports (0/0 means any rate is supported)
+            int recordingRate = samplingRate;
+            Microphone.GetDeviceCaps(currentDevice, out int minFrequency, out int maxFrequency);
+            if (maxFrequency > 0)
+                recordingRate = Mathf.Clamp(recordingRate, minFrequency, maxFrequency);
+
+            microphoneClip = Microphone.Start(currentDevice, true, loopLength, recordingRate);
 
             if (microphoneClip == null)
             {
-                error = $"Failed to start microphone '{currentDevice}'";
+                error = $"Failed to start microphone '{currentDevice ?? "default"}'";
                 LogManager.LogError(error);
                 return false;
             }
 
+            LogManager.Log($"Recording microphone '{currentDevice ?? "default"}' at {microphoneClip.frequency}Hz (device supports {minFrequency}-{maxFrequency}Hz). Available devices: {string.Join(", ", Microphone.devices)}");
+
             lastSamplePosition = 0;
             step = (samplingRate / (float)OutputRate);
             resamplePointer = 0f;
+            silentReadTime = 0f;
+            reportedSilence = false;
             return true;
         }
+
+        private float silentReadTime;
+        private bool reportedSilence;
+        private float lastRecoveryAttempt = -10f;
 
         /// <summary>
         /// Stops the microphone recording.
         /// </summary>
         public bool StopRecording()
         {
-            if (!string.IsNullOrEmpty(currentDevice) && Microphone.IsRecording(currentDevice))
+            if (microphoneClip != null && Microphone.IsRecording(currentDevice))
                 Microphone.End(currentDevice);
 
             microphoneClip = null;
@@ -310,14 +331,16 @@ namespace Seralyth.Managers
 
             Guid id = Guid.NewGuid();
             int channels = Mathf.Max(1, clip.channels);
+            int frequency = clip.frequency; // Unity APIs can only be used on the main thread, so read this before Task.Run
+            int targetRate = OutputRate;
             float[] raw = new float[clip.samples * channels];
             clip.GetData(raw, 0);
             Task.Run(() =>
             {
                 try
                 {
-                    if (clip.frequency != OutputRate)
-                        raw = Resample(raw, clip.frequency, OutputRate, channels);
+                    if (frequency != targetRate)
+                        raw = Resample(raw, frequency, targetRate, channels);
 
                     var clipState = new Clip
                     {
@@ -419,8 +442,23 @@ namespace Seralyth.Managers
             if (buffer == null || buffer.Length == 0)
                 return false;
 
-            if (microphoneClip == null || string.IsNullOrEmpty(currentDevice))
+            if (microphoneClip == null)
                 return false;
+
+            // If something else stopped or restarted this device, our clip no longer receives audio.
+            // Sounds would still play (they're mixed in separately) but the voice would be silent.
+            if (!Microphone.IsRecording(currentDevice))
+            {
+                if (Time.realtimeSinceStartup - lastRecoveryAttempt > 5f)
+                {
+                    lastRecoveryAttempt = Time.realtimeSinceStartup;
+                    LogManager.LogWarning($"Microphone '{currentDevice ?? "default"}' stopped recording, restarting it");
+                    StartRecording(currentDevice);
+                }
+
+                if (microphoneClip == null)
+                    return false;
+            }
 
             int outFrames = buffer.Length / Channels;
             int micChannels = Mathf.Max(1, microphoneClip.channels);
@@ -501,6 +539,28 @@ namespace Seralyth.Managers
                     microphoneBuffer[i + 1] = right;
 
                 sourcePosition += sourceStep;
+            }
+
+            // Diagnostic: a live device that only ever returns exact zeros usually means the wrong device is selected
+            // or it doesn't support the requested sample rate
+            if (!muteMicrophone && !muteMicForClip && !reportedSilence)
+            {
+                bool silent = true;
+                for (int i = 0; i < microphoneBuffer.Length; i++)
+                {
+                    if (microphoneBuffer[i] != 0f)
+                    {
+                        silent = false;
+                        break;
+                    }
+                }
+
+                silentReadTime = silent ? silentReadTime + outFrames / (float)outputRate : 0f;
+                if (silentReadTime > 10f)
+                {
+                    reportedSilence = true;
+                    LogManager.LogWarning($"Microphone '{currentDevice ?? "default"}' has returned complete silence for 10 seconds. Check the microphone selected in Gorilla Tag and in Windows sound settings.");
+                }
             }
 
             if (!PostProcessClip)

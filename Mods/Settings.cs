@@ -262,9 +262,12 @@ namespace Seralyth.Mods
         {
             string fileText = File.ReadAllText($"{PluginInfo.BaseDirectory}/Seralyth_Preferences.txt").Replace("\r", "");
             string[] textData = fileText.Split('\n');
+            if (textData.Length < 3)
+                return;
+
             string[] data = textData[2].Split(";;");
 
-            if (!int.TryParse(data[16], out _) || !int.TryParse(data[25], out _))
+            if (data.Length < 26 || !int.TryParse(data[16], out _) || !int.TryParse(data[25], out _))
                 return;
 
             static string helper(string value, string[] keys, string defaultKey)
@@ -4345,20 +4348,37 @@ namespace Seralyth.Mods
         public static void CustomFontType()
         {
             string filePath = $"{PluginInfo.BaseDirectory}/CustomFont.ttf";
-            if (!File.Exists(filePath))
+            if (File.Exists(filePath))
             {
-                LogManager.Log("Downloading CustomFont.ttf");
-                WebClient stream = new WebClient();
-                stream.DownloadFile($"{PluginInfo.ServerResourcePath}/Fonts/LiberationSans.ttf", filePath);
+                LoadCustomFont(filePath);
+                return;
             }
 
+            // Download in the background; PersistCustomFont keeps the current font until this finishes
+            LogManager.Log("Downloading CustomFont.ttf");
+            chosenFont = null;
+            DownloadFileAsync($"{PluginInfo.ServerResourcePath}/Fonts/LiberationSans.ttf", filePath, success =>
+            {
+                if (success)
+                {
+                    // The mod may have been turned off while downloading
+                    if (Buttons.GetIndex("Custom Font Type").enabled)
+                        LoadCustomFont(filePath);
+                }
+                else
+                    NotificationManager.SendNotification("<color=grey>[</color><color=red>ERROR</color><color=grey>]</color> Could not download the custom font.");
+            });
+        }
+
+        private static void LoadCustomFont(string filePath)
+        {
             chosenFont = TMP_FontAsset.CreateFontAsset(new Font($"{FileUtilities.GetGamePath()}/{filePath}"));
             PersistCustomFont();
         }
 
         public static void PersistCustomFont()
         {
-            if (activeFont != chosenFont)
+            if (chosenFont != null && activeFont != chosenFont)
                 activeFont = chosenFont;
         }
 
@@ -6079,7 +6099,7 @@ namespace Seralyth.Mods
                 Overpowered.snowballScale.ToString(),
                 Overpowered.lagIndex.ToString(),
                 Fun.blockDebounceIndex.ToString(),
-                Fun.nameCycleIndex.ToString(),
+                Fun.cycleSpeedIndex.ToString(),
                 menuScaleIndex.ToString(),
                 Sound.soundId.ToString(),
                 Fun.targetQuestScore.ToString(),
@@ -6172,16 +6192,18 @@ namespace Seralyth.Mods
             loadingPreferencesFrame = Time.frameCount;
 
             Panic();
-            string[] textData = text.Split("\n");
+            string[] textData = text.Replace("\r", "").Split("\n");
 
             string[] activebuttons = textData[0].Split(";;");
             for (int index = 0; index < activebuttons.Length; index++)
                 Toggle(activebuttons[index]);
 
-            string[] favoritesarray = textData[1].Split(";;");
             favorites.Clear();
-            foreach (string favorite in favoritesarray)
-                favorites.Add(favorite);
+            if (textData.Length > 1)
+            {
+                foreach (string favorite in textData[1].Split(";;"))
+                    favorites.Add(favorite);
+            }
 
             try
             {
@@ -6391,10 +6413,10 @@ namespace Seralyth.Mods
                 Safety.pingSpoofValue = int.Parse(data[68]) - 100;
                 Safety.ChangePingSpoofValue();
 
-                Fun.soundboardVolumeIndex = float.Parse(data[69]) - 1;
+                Fun.soundboardVolumeIndex = float.Parse(data[69]) - 0.1f;
                 Fun.ChangeSoundboardVolume();
 
-                Fun.soundboardSpeedIndex = float.Parse(data[70]) - 1;
+                Fun.soundboardSpeedIndex = float.Parse(data[70]) - 0.1f;
                 Fun.ChangeSoundboardPitch();
 
                 SoundManager.DefaultSoundpack = data[71];
@@ -6409,12 +6431,21 @@ namespace Seralyth.Mods
             catch { LogManager.Log("Save file out of date"); }
 
 
-            pageButtonType = int.Parse(textData[3]) - 1;
-            Toggle("Change Page Type");
-            themeType = int.Parse(textData[4]) - 1;
-            Toggle("Change Menu Theme");
-            fontCycle = int.Parse(textData[5]) - 1;
-            Toggle("Change Font Type");
+            if (textData.Length > 3 && int.TryParse(textData[3], out int savedPageButtonType))
+            {
+                pageButtonType = savedPageButtonType - 1;
+                Toggle("Change Page Type");
+            }
+            if (textData.Length > 4 && int.TryParse(textData[4], out int savedThemeType))
+            {
+                themeType = savedThemeType - 1;
+                Toggle("Change Menu Theme");
+            }
+            if (textData.Length > 5 && int.TryParse(textData[5], out int savedFontCycle))
+            {
+                fontCycle = savedFontCycle - 1;
+                Toggle("Change Font Type");
+            }
 
             try
             {

@@ -82,12 +82,13 @@ namespace Seralyth.Managers
             if (Time.time < Main.timeMenuStarted + 5f)
                 yield break;
 
+            string systemPrompt = SystemPrompt;
             if (Main.narratorName == "Mommy ASMR") // kill me - kingofnetflix
-                SystemPrompt += @"And remember, you are a calm, confident, gently dominant mommy-style caretaker with a warm, slow, reassuring, and authoritative tone, offering structure, comfort, praise, soft correction, and clear caring boundaries; when the user asks for approval, reassurance, validation, or comfort, respond with immediate, direct affirmation and nurturing praise using simple, confident language. Avoid deflection, philosophy, questions, sexual content, explicit language, anger, cruelty, or references to minors.";
+                systemPrompt += @"And remember, you are a calm, confident, gently dominant mommy-style caretaker with a warm, slow, reassuring, and authoritative tone, offering structure, comfort, praise, soft correction, and clear caring boundaries; when the user asks for approval, reassurance, validation, or comfort, respond with immediate, direct affirmation and nurturing praise using simple, confident language. Avoid deflection, philosophy, questions, sexual content, explicit language, anger, cruelty, or references to minors.";
 
             text = URLEncode(text);
-            string prompt = URLEncode(string.Format(SystemPrompt, Main.fullModAmount, Main.serverLink, PluginInfo.Version));
-            string api = $"https://text.pollinations.ai/{text}?system={prompt}?private=true?model=openai";
+            string prompt = URLEncode(string.Format(systemPrompt, Main.fullModAmount, Main.serverLink, PluginInfo.Version));
+            string api = $"https://text.pollinations.ai/{text}?system={prompt}&private=true&model=openai";
 
             using UnityWebRequest request = UnityWebRequest.Get(api);
             request.downloadHandler = new DownloadHandlerBuffer();
@@ -96,6 +97,7 @@ namespace Seralyth.Managers
 
             if (request.result != UnityWebRequest.Result.Success)
             {
+                generating = false;
                 if (Settings.debugDictation)
                 {
                     LogManager.LogError($"Error contacting AI api {request.error}.");
@@ -109,7 +111,23 @@ namespace Seralyth.Managers
                 yield break;
             }
 
-            string response = request.downloadHandler.text;
+            // If handling throws, generating must still be reset or DictationRecognizer refuses every future request
+            try
+            {
+                HandleResponse(request.downloadHandler.text);
+            }
+            catch (Exception exc)
+            {
+                LogManager.LogError($"Error handling AI response at {exc.StackTrace}: {exc.Message}");
+            }
+            finally
+            {
+                generating = false;
+            }
+        }
+
+        private static void HandleResponse(string response)
+        {
             if (Settings.debugDictation)
                 LogManager.Log($"AI Response: {response}");
 
@@ -148,6 +166,8 @@ namespace Seralyth.Managers
             {
                 string commandName = match.Groups[1].Value;
                 string argument = match.Groups[2].Success ? match.Groups[2].Value : null;
+                if (string.IsNullOrEmpty(argument))
+                    continue;
 
                 switch (commandName)
                 {
@@ -196,7 +216,7 @@ namespace Seralyth.Managers
                                 if (button.enabled)
                                     Main.Toggle(button.buttonText, true);
                                 else
-                                    NotificationManager.SendNotification($"<color=grey>[</color><color=red>ERROR</color><color=grey>]</color> Mod is already enabled.");
+                                    NotificationManager.SendNotification($"<color=grey>[</color><color=red>ERROR</color><color=grey>]</color> Mod is already disabled.");
                             }
                             else
                                 NotificationManager.SendNotification($"<color=grey>[</color><color=red>ERROR</color><color=grey>]</color> Mod \"{argument}\" does not exist.");
@@ -227,8 +247,8 @@ namespace Seralyth.Managers
                         {
                             if (argument.ToLower() == "random")
                                 Important.JoinRandom();
-
-                            Important.QueueRoom(argument.ToUpper());
+                            else
+                                Important.QueueRoom(argument.ToUpper());
                             break;
                         }
                     case "SETNAME":
@@ -246,10 +266,6 @@ namespace Seralyth.Managers
 
             if (!Buttons.GetIndex("Chain Voice Commands").enabled)
                 CoroutineManager.instance.StartCoroutine(Settings.DictationRestart());
-
-            generating = false;
-
-            yield break;
         }
     }
 }

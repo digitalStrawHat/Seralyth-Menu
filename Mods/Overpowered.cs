@@ -1,4 +1,4 @@
-/*
+﻿/*
  * Seralyth Menu  Mods/Overpowered.cs
  * A community driven mod menu for Gorilla Tag with over 1000+ mods
  *
@@ -572,237 +572,67 @@ namespace Seralyth.Mods
             }
         }
 
+        private static readonly Dictionary<string, float> unavailableNoticeTimes = new Dictionary<string, float>();
+        private static void NotifyUnavailable(string feature)
+        {
+            // Some of these run every frame, so only notify every few seconds
+            if (unavailableNoticeTimes.TryGetValue(feature, out float nextTime) && Time.time < nextTime)
+                return;
+
+            unavailableNoticeTimes[feature] = Time.time + 5f;
+            NotificationManager.SendNotification("<color=grey>[</color><color=red>ERROR</color><color=grey>]</color> This mod is unavailable in the current Gorilla Tag version.");
+        }
+
         public static void DriverStatus(bool locked)
         {
-            if (PhotonNetwork.IsMasterClient)
-                CustomMapsTerminal.instance.mapTerminalNetworkObject.SendRPC("SetTerminalControlStatus_RPC", true, locked, PhotonNetwork.LocalPlayer.ActorNumber);
-            else
-                NotificationManager.SendNotification("<color=grey>[</color><color=red>ERROR</color><color=grey>]</color> You are not master client.");
+            // Disabled: no longer compatible with the current Gorilla Tag version
+            NotifyUnavailable("DriverStatus");
         }
 
         private static float spazDriverDelay;
         public static void SpazDriver()
         {
-            if (PhotonNetwork.IsMasterClient)
-            {
-                if (Time.time > spazDriverDelay)
-                {
-                    spazDriverDelay = Time.time + 0.1f;
-                    CustomMapsTerminal.instance.mapTerminalNetworkObject.SendRPC("SetTerminalControlStatus_RPC", true, true, PhotonNetwork.LocalPlayer.ActorNumber);
-                    CustomMapsTerminal.instance.mapTerminalNetworkObject.SendRPC("SetTerminalControlStatus_RPC", true, false, PhotonNetwork.LocalPlayer.ActorNumber);
-                }
-            }
+            // Disabled: no longer compatible with the current Gorilla Tag version
+            NotifyUnavailable("SpazDriver");
         }
 
         public static void DriverStatusGun(bool locked)
         {
-            if (GetGunInput(false))
-            {
-                var GunData = RenderGun();
-                RaycastHit Ray = GunData.Ray;
-
-                if (gunLocked && lockTarget != null)
-                {
-                    if (PhotonNetwork.IsMasterClient)
-                        CustomMapsTerminal.instance.mapTerminalNetworkObject.SendRPC("SetTerminalControlStatus_RPC", true, locked, lockTarget.GetPlayer().ActorNumber);
-                }
-
-                if (GetGunInput(true))
-                {
-                    VRRig gunTarget = Ray.collider.GetComponentInParent<VRRig>();
-                    if (gunTarget && !gunTarget.IsLocal())
-                    {
-                        gunLocked = true;
-                        lockTarget = gunTarget;
-                    }
-                }
-            }
-            else
-            {
-                if (gunLocked)
-                    gunLocked = false;
-            }
+            // Disabled: no longer compatible with the current Gorilla Tag version
+            NotifyUnavailable("DriverStatusGun");
         }
 
         public static void SpazDriverStatusGun()
         {
-            if (GetGunInput(false))
-            {
-                var GunData = RenderGun();
-                RaycastHit Ray = GunData.Ray;
-
-                if (gunLocked && lockTarget != null)
-                {
-                    if (PhotonNetwork.IsMasterClient)
-                    {
-                        if (Time.time > spazDriverDelay)
-                        {
-                            spazDriverDelay = Time.time + 0.1f;
-                            CustomMapsTerminal.instance.mapTerminalNetworkObject.SendRPC("SetTerminalControlStatus_RPC", true, true, lockTarget.GetPlayer().ActorNumber);
-                            CustomMapsTerminal.instance.mapTerminalNetworkObject.SendRPC("SetTerminalControlStatus_RPC", true, false, lockTarget.GetPlayer().ActorNumber);
-                        }
-                    }
-                }
-
-                if (GetGunInput(true))
-                {
-                    VRRig gunTarget = Ray.collider.GetComponentInParent<VRRig>();
-                    if (gunTarget && !gunTarget.IsLocal())
-                    {
-                        gunLocked = true;
-                        lockTarget = gunTarget;
-                    }
-                }
-            }
-            else
-            {
-                if (gunLocked)
-                    gunLocked = false;
-            }
+            // Disabled: no longer compatible with the current Gorilla Tag version
+            NotifyUnavailable("SpazDriverStatusGun");
         }
 
         public static void BecomeDriver()
         {
-            if (PhotonNetwork.IsMasterClient)
-                CustomMapsTerminal.instance.mapTerminalNetworkObject.SendRPC("SetTerminalControlStatus_RPC", true, true, PhotonNetwork.LocalPlayer.ActorNumber);
-            else
-            {
-                NotificationManager.SendNotification("<color=grey>[</color><color=red>ERROR</color><color=grey>]</color> You are not master client.");
-                return;
-            }
-
-            CustomMapsTerminal.instance.mapTerminalNetworkObject.photonView.OwnerActorNr = PhotonNetwork.LocalPlayer.ActorNumber;
+            // Disabled: no longer compatible with the current Gorilla Tag version
+            NotifyUnavailable("BecomeDriver");
         }
 
         private static long? id;
         private static float setMapDelay;
         public static void VirtualStumpKickGun()
         {
-            if (!PhotonNetwork.InRoom)
-            {
-                id = null;
-                return;
-            }
-
-            if (!PhotonNetwork.IsMasterClient)
-            {
-                NotificationManager.SendNotification("<color=grey>[</color><color=red>ERROR</color><color=grey>]</color> You are not master client.");
-                Toggle("Virtual Stump Kick All");
-                return;
-            }
-
-            if (id == null && Time.time > setMapDelay)
-            {
-                setMapDelay = Time.time + 1f;
-
-                if (CustomMapsTerminal.GetDriverID() != PhotonNetwork.LocalPlayer.ActorNumber)
-                {
-                    NotificationManager.SendNotification("<color=grey>[</color><color=purple>VSTUMP</color><color=grey>]</color> Gaining control of the terminal, please wait...");
-                    BecomeDriver();
-                    return;
-                }
-
-                if (CustomMapManager.IsRemotePlayerInVirtualStump(NetworkSystem.Instance.LocalPlayer.UserId))
-                {
-                    id = CustomMaps.Manager.currentMapId == 4977315 ? 5024157 : 4977315;
-
-                    CustomMapsTerminal.instance.mapTerminalNetworkObject.photonView.RPC("UpdateScreen_RPC", lockTarget.GetPhotonPlayer(), new object[]
-                    {
-                        6,
-                        id,
-                        CustomMapsTerminal.GetDriverID()
-                    });
-
-                    NotificationManager.SendNotification("<color=grey>[</color><color=green>SUCCESS</color><color=grey>]</color> Successfully assigned ID. You may now kick.");
-                }
-                else
-                    NotificationManager.SendNotification("<color=grey>[</color><color=red>ERROR</color><color=grey>]</color> Please temporarily enter the Virtual Stump.");
-            }
-
-            if (GetGunInput(false) && id != null)
-            {
-                var GunData = RenderGun();
-                RaycastHit Ray = GunData.Ray;
-
-                if (GetGunInput(true))
-                {
-                    VRRig gunTarget = Ray.collider.GetComponentInParent<VRRig>();
-                    if (gunTarget && !gunTarget.IsLocal())
-                        CustomMapsTerminal.instance.mapTerminalNetworkObject.photonView.RPC("SetRoomMap_RPC", lockTarget.GetPhotonPlayer(), id.Value);
-                }
-            }
+            // Disabled: no longer compatible with the current Gorilla Tag version
+            NotifyUnavailable("VirtualStumpKickGun");
         }
 
         public static void VirtualStumpKickAll()
         {
-            if (!PhotonNetwork.InRoom)
-            {
-                id = null;
-                return;
-            }
-
-            if (!PhotonNetwork.IsMasterClient)
-            {
-                NotificationManager.SendNotification("<color=grey>[</color><color=red>ERROR</color><color=grey>]</color> You are not master client.");
-                Toggle("Virtual Stump Kick All");
-                return;
-            }
-
-            if (id == null && Time.time > setMapDelay)
-            {
-                setMapDelay = Time.time + 1f;
-
-                if (CustomMapsTerminal.GetDriverID() != PhotonNetwork.LocalPlayer.ActorNumber)
-                {
-                    NotificationManager.SendNotification("<color=grey>[</color><color=purple>VSTUMP</color><color=grey>]</color> Gaining control of the terminal, please wait...");
-                    BecomeDriver();
-                    return;
-                }
-
-                if (CustomMapManager.IsRemotePlayerInVirtualStump(NetworkSystem.Instance.LocalPlayer.UserId))
-                {
-                    id = CustomMaps.Manager.currentMapId == 4977315 ? 5024157 : 4977315;
-
-                    CustomMapsTerminal.instance.mapTerminalNetworkObject.photonView.RPC("UpdateScreen_RPC", lockTarget.GetPhotonPlayer(), new object[]
-                    {
-                        6,
-                        id,
-                        CustomMapsTerminal.GetDriverID()
-                    });
-
-                    NotificationManager.SendNotification("<color=grey>[</color><color=green>SUCCESS</color><color=grey>]</color> Successfully assigned ID. You may now kick.");
-                }
-                else
-                    NotificationManager.SendNotification("<color=grey>[</color><color=red>ERROR</color><color=grey>]</color> Please temporarily enter the Virtual Stump.");
-            }
-
-            CustomMapsTerminal.instance.mapTerminalNetworkObject.photonView.RPC("SetRoomMap_RPC", RpcTarget.Others, id.Value);
-
-            NotificationManager.SendNotification("<color=grey>[</color><color=green>SUCCESS</color><color=grey>]</color> Successfully kicked others.");
-            Toggle("Virtual Stump Kick All");
+            // Disabled: no longer compatible with the current Gorilla Tag version
+            NotifyUnavailable("VirtualStumpKickAll");
         }
 
         public const int ItemCrashCount = 500;
         public static void GameEntityCrash(GameEntityManager manager, object target, Vector3? targetPosition = null)
         {
-            if (manager == null)
-                return;
-
-            targetPosition ??= GorillaTagger.Instance.bodyCollider.transform.position;
-
-            int[] objectIds = manager.itemPrefabFactory.Keys.ToArray();
-            int[] ids = new int[ItemCrashCount];
-            Vector3[] positions = new Vector3[ItemCrashCount];
-            Quaternion[] rotations = new Quaternion[ItemCrashCount];
-
-            for (int i = 0; i < ItemCrashCount; i++)
-            {
-                ids[i] = objectIds[Random.Range(0, objectIds.Length)];
-                positions[i] = targetPosition.Value;
-                rotations[i] = Quaternion.identity;
-            }
-
-            CreateItems(target, ids, positions, rotations, manager: manager);
+            // Disabled: no longer compatible with the current Gorilla Tag version
+            NotifyUnavailable("GameEntityCrash");
         }
 
         public static int masterVisualizationType;
@@ -1402,58 +1232,19 @@ namespace Seralyth.Mods
 
         public static void CreateItems(object target, int[] hashes, Vector3[] positions, Quaternion[] rotations, long[] sendData = null, GameEntityManager manager = null)
         {
-            GameEntityManager gameEntityManager = manager ?? ManagerRegistry.GhostReactor.GameEntityManager;
-            if (NetworkSystem.Instance.IsMasterClient)
-            {
-                if (Time.time < ghostReactorDelay)
-                    return;
-
-                ghostReactorDelay = Time.time + gameEntityManager.m_RpcSpamChecks.m_callLimiters[(int)GameEntityManager.RPC.CreateItems].GetDelay();
-
-                if (target is NetPlayer netPlayer)
-                    target = NetPlayerToPlayer(netPlayer);
-
-                sendData ??= Enumerable.Repeat(0L, hashes.Length).ToArray();
-
-                byte[] data = new byte[15360];
-                MemoryStream memoryStream = new MemoryStream(data);
-                BinaryWriter binaryWriter = new BinaryWriter(memoryStream);
-                binaryWriter.Write(hashes.Length);
-
-                for (int i = 0; i < hashes.Length; i++)
-                {
-                    binaryWriter.Write(manager.CreateTypeNetId(hashes[i]));
-                    binaryWriter.Write(hashes[i]);
-                    binaryWriter.Write(BitPackUtils.PackWorldPosForNetwork(positions[i]));
-                    binaryWriter.Write(BitPackUtils.PackQuaternionForNetwork(rotations[i]));
-                    binaryWriter.Write(sendData[i]);
-                    binaryWriter.Write(gameEntityManager.GetInvalidNetId());
-                }
-
-                byte[] array = GZipStream.CompressBuffer(data);
-
-                object[] createData = {
-                    (int)manager.zone,
-                    array
-                };
-
-                switch (target)
-                {
-                    case RpcTarget rpcTarget:
-                        gameEntityManager.photonView.RPC("CreateItemsRPC", rpcTarget, createData);
-                        break;
-                    case Player player:
-                        gameEntityManager.photonView.RPC("CreateItemsRPC", player, createData);
-                        break;
-                }
-
-                RPCProtection();
-            }
-            else
-                CreateItem(target, hashes[0], positions[0], rotations[0], Vector3.zero, Vector3.zero, sendData.Length > 0 ? sendData[1] : 0L, manager);
+            // Disabled: no longer compatible with the current Gorilla Tag version
+            NotifyUnavailable("CreateItems");
         }
 
-        public static Dictionary<string, int> ObjectByName { get => ManagerRegistry.GhostReactor.GameEntityManager.itemPrefabFactory.ToDictionary(prefab => prefab.Value.name, prefab => prefab.Key); }
+        // Disabled: no longer compatible with the current Gorilla Tag version
+        public static Dictionary<string, int> ObjectByName
+        {
+            get
+            {
+                NotifyUnavailable("ObjectByName");
+                return new Dictionary<string, int>();
+            }
+        }
 
         public static void SpamObjectGrip(int objectId)
         {
@@ -2500,36 +2291,18 @@ namespace Seralyth.Mods
 
         public static void BlasterControlGun()
         {
-            if (GetGunInput(false))
-            {
-                var GunData = RenderGun();
-                RaycastHit Ray = GunData.Ray;
-
-                if (gunLocked && lockTarget != null && lockTarget.Distance(GorillaTagger.Instance.bodyCollider.transform.position) > 0.5f)
-                    BetaFireBlaster(lockTarget.transform.position, GorillaTagger.Instance.bodyCollider.transform.position - lockTarget.transform.position);
-
-                if (GetGunInput(true))
-                {
-                    VRRig gunTarget = Ray.collider.GetComponentInParent<VRRig>();
-                    if (gunTarget && !gunTarget.IsLocal())
-                    {
-                        gunLocked = true;
-                        lockTarget = gunTarget;
-                    }
-                }
-            }
-            else
-            {
-                if (gunLocked)
-                    gunLocked = false;
-            }
+            // Disabled: no longer compatible with the current Gorilla Tag version
+            NotifyUnavailable("BlasterControlGun");
         }
 
+        // Disabled: no longer compatible with the current Gorilla Tag version
         public static Dictionary<string, int> GadgetByName
         {
-            get =>
-                ManagerRegistry.SuperInfection.GameEntityManager.itemPrefabFactory
-                .ToDictionary(prefab => prefab.Value.name, prefab => prefab.Key);
+            get
+            {
+                NotifyUnavailable("GadgetByName");
+                return new Dictionary<string, int>();
+            }
         }
 
         public static void SpamGadgetGrip(int objectId)

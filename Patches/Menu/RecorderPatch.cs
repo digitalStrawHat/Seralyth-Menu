@@ -30,6 +30,10 @@ namespace Seralyth.Patches.Menu
     public class RecorderPatch
     {
         public static bool enabled = true;
+
+        private static string GetMicrophoneDevice(Recorder recorder) =>
+            string.IsNullOrEmpty(recorder.UnityMicrophoneDevice) ? null : recorder.UnityMicrophoneDevice;
+
         [HarmonyPatch(nameof(Recorder.SourceType), MethodType.Getter)]
         public static bool Prefix(ref Recorder.InputSourceType __result)
         {
@@ -43,11 +47,11 @@ namespace Seralyth.Patches.Menu
         }
 
         [HarmonyPatch(nameof(Recorder.InputFactory), MethodType.Getter)]
-        public static bool Prefix(ref System.Func<IAudioDesc> __result)
+        public static bool Prefix(Recorder __instance, ref System.Func<IAudioDesc> __result)
         {
             if (enabled)
             {
-                __result = () => VoiceManager.Get();
+                __result = () => VoiceManager.Get(device: GetMicrophoneDevice(__instance));
                 return false;
             }
             return true;
@@ -59,7 +63,7 @@ namespace Seralyth.Patches.Menu
             if (enabled)
             {
                 __instance.SourceType = Recorder.InputSourceType.Factory;
-                __instance.InputFactory = () => VoiceManager.Get();
+                __instance.InputFactory = () => VoiceManager.Get(device: GetMicrophoneDevice(__instance));
             }
             return true;
         }

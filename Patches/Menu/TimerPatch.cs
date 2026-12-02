@@ -29,20 +29,29 @@ namespace Seralyth.Patches.Menu
     {
         public static bool enabled;
         private static float oldDeltaTime;
+        private static bool applied;
 
         public static void Prefix(GorillaTagger __instance)
         {
-            if (enabled)
-            {
-                oldDeltaTime = Time.fixedDeltaTime;
-                __instance._framerateUpdated = true;
-                Time.fixedDeltaTime = 1 / UnityEngine.XR.XRDevice.refreshRate;
-            }
+            applied = false;
+            if (!enabled)
+                return;
+
+            // refreshRate is 0 with no headset (PC mode), which would make fixedDeltaTime Infinity
+            float refreshRate = UnityEngine.XR.XRDevice.refreshRate;
+            if (refreshRate <= 0f)
+                return;
+
+            oldDeltaTime = Time.fixedDeltaTime;
+            __instance._framerateUpdated = true;
+            Time.fixedDeltaTime = 1f / refreshRate;
+            applied = true;
         }
 
         public static void Postfix(GorillaTagger __instance)
         {
-            if (enabled)
+            // Only restore what Prefix changed, even if the mod was toggled in between
+            if (applied)
                 Time.fixedDeltaTime = oldDeltaTime;
         }
     }

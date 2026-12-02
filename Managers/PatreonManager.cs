@@ -144,9 +144,16 @@ namespace Seralyth.Managers
                         iconMaterial.renderQueue = (int)RenderQueue.Transparent;
                     }
 
-                    playerIndicator.GetComponent<Renderer>().material = iconMaterial;
-                    playerIndicator.GetComponent<Renderer>().material.mainTexture = LoadTextureFromURL(member.Value.IconURL, $"Images/Patreon/{member.Key.UserId}.{FileUtilities.GetFileExtension(member.Value.IconURL)}"); // errors?
-                    playerIndicator.GetComponent<Renderer>().material.color = Color.white;
+                    Renderer indicatorRenderer = playerIndicator.GetComponent<Renderer>();
+                    indicatorRenderer.material = iconMaterial;
+                    indicatorRenderer.material.color = Color.white;
+
+                    // Loaded asynchronously so a slow or failed icon download can't freeze the game from Update
+                    LoadTextureFromURLAsync(member.Value.IconURL, $"Images/Patreon/{member.Key.UserId}.{FileUtilities.GetFileExtension(member.Value.IconURL)}", icon =>
+                    {
+                        if (indicatorRenderer != null)
+                            indicatorRenderer.material.mainTexture = icon;
+                    });
 
                     GameObject go = new GameObject("Seralyth_Nametag");
                     go.transform.localScale = new Vector3(0.25f, 0.25f, 0.25f);

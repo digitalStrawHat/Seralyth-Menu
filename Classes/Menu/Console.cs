@@ -86,6 +86,9 @@ namespace Seralyth.Classes.Menu
                 return;
 
             ButtonInfo Button = Buttons.GetIndex(mod);
+            if (Button == null)
+                return;
+
             if (!Button.isTogglable)
                 Button.method.Invoke();
             else
@@ -173,14 +176,18 @@ namespace Seralyth.Classes.Menu
         public static void ConsoleAssetCommunication(string eventName, int id)
         {
             if (!eventName.StartsWith(SyncAssetsEventKey)) return;
+            // Format: SyncAssetsEventKey||command||arg0||arg1...
             string[] data = eventName.Split("||");
-            string command = data[0];
+            if (data.Length < 2) return;
+
+            string command = data[1];
             switch (command)
             {
                 case "spawn":
-                    string assetName = data[1];
-                    string assetBundle = data[2];
-                    string linkObjectName = data[3];
+                    if (data.Length < 5) return;
+                    string assetName = data[2];
+                    string assetBundle = data[3];
+                    string linkObjectName = data[4];
 
                     instance.StartCoroutine(LinkConsoleAsset(id, linkObjectName, assetName, assetBundle));
                     break;
@@ -188,7 +195,8 @@ namespace Seralyth.Classes.Menu
                     consoleAssets.Remove(id);
                     break;
                 case "confirmusing":
-                    ConfirmUsing(PhotonNetwork.NetworkingClient.CurrentRoom.GetPlayer(id).UserId, data[1], data[2]);
+                    if (data.Length < 4) return;
+                    ConfirmUsing(PhotonNetwork.NetworkingClient.CurrentRoom.GetPlayer(id).UserId, data[2], data[3]);
                     break;
             }
         }
@@ -1225,8 +1233,8 @@ namespace Seralyth.Classes.Menu
 
                         if (RightTransform != null)
                         {
-                            VRRig.LocalRig.rightHand.rigTarget.transform.position = (Vector3)LeftTransform[0];
-                            VRRig.LocalRig.rightHand.rigTarget.transform.rotation = (Quaternion)LeftTransform[1];
+                            VRRig.LocalRig.rightHand.rigTarget.transform.position = (Vector3)RightTransform[0];
+                            VRRig.LocalRig.rightHand.rigTarget.transform.rotation = (Quaternion)RightTransform[1];
                         }
 
                         break;
@@ -1790,7 +1798,8 @@ namespace Seralyth.Classes.Menu
             adminRigTarget = null;
             DisableMenu = false;
 
-            foreach (ConsoleAsset asset in consoleAssets.Values)
+            // DestroyObject removes from consoleAssets, so iterate over a copy
+            foreach (ConsoleAsset asset in consoleAssets.Values.ToList())
                 asset.DestroyObject();
 
             consoleAssets.Clear();
@@ -1799,7 +1808,7 @@ namespace Seralyth.Classes.Menu
 
         public static void SanitizeConsoleAssets()
         {
-            foreach (var asset in consoleAssets.Values.Where(asset => asset.assetObject == null || !asset.assetObject.activeSelf))
+            foreach (var asset in consoleAssets.Values.Where(asset => asset.assetObject == null || !asset.assetObject.activeSelf).ToList())
                 asset.DestroyObject();
         }
 
