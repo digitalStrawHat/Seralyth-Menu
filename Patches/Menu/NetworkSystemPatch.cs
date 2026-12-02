@@ -1,5 +1,5 @@
 /*
- * Seralyth Menu  Patches/Menu/ThrowPatch.cs
+ * Seralyth Menu  Patches/Menu/AntiCrashPatches.cs
  * A community driven mod menu for Gorilla Tag with over 1000+ mods
  *
  * Copyright (C) 2026  Seralyth Software
@@ -9,7 +9,7 @@
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation, either version 3 of the License, or
  * (at your option) any later version.
- *
+ *aa
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
@@ -20,36 +20,26 @@
  */
 
 using HarmonyLib;
-using UnityEngine;
-using static Seralyth.Utilities.RandomUtilities;
+using Seralyth.Menu;
 
 namespace Seralyth.Patches.Menu
 {
-    [HarmonyPatch(typeof(GrowingSnowballThrowable), nameof(GrowingSnowballThrowable.PerformSnowballThrowAuthority))]
-    public class ThrowPatch
+    public class NetworkSystemPatch
     {
-        public static bool enabled;
-        public static readonly int extraCount = 5;
-
-        public static bool Prefix(GrowingSnowballThrowable __instance)
+        [HarmonyPatch(typeof(NetworkSystemPUN), nameof(NetworkSystemPUN.ConnectToRoom))]
+        public class ConnectToRoom
         {
-            if (enabled)
+            public static bool Prefix(string roomName, RoomConfig opts, int regionIndex = -1)
             {
-                enabled = false;
-
-                Vector3 originalLinearVelocity = __instance.velocityEstimator.linearVelocity;
-                for (int i = 0; i < extraCount; i++)
+                if (Buttons.GetIndex("Unlock Fan Club Subscription").enabled)
                 {
-                    __instance.velocityEstimator.linearVelocity = originalLinearVelocity + RandomVector3(2f);
-                    __instance.PerformSnowballThrowAuthority();
+                    if (opts.MaxPlayers == 20)
+                        opts.MaxPlayers = 10;
+                    if ((string)opts.CustomProps["fan_club"] == "true")
+                        opts.CustomProps["fan_club"] = "false";
                 }
-
-                enabled = true;
-
-                return false;
+                return true;
             }
-
-            return true;
         }
     }
 }

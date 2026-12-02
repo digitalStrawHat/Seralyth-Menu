@@ -57,48 +57,18 @@ namespace Seralyth.Mods
 {
     public class Visuals
     {
-        public static readonly Dictionary<(long, float), GameObject> auraPool = new Dictionary<(long, float), GameObject>();
-        public static void VisualizeAura(Vector3 position, float range, Color color, long? indexId = null, float alpha = 0.25f)
+        public static readonly Dictionary<(long, float, PrimitiveType), GameObject> visualizePool = new Dictionary<(long, float, PrimitiveType), GameObject>();
+
+        public static void Visualize(PrimitiveType shape, Vector3 position, Quaternion rotation, Vector3 scale, Color color, long? indexId = null, float alpha = 0.25f, float rangeKeyComponent = 0f)
         {
             long index = indexId ?? BitPackUtils.PackWorldPosForNetwork(position);
-            var key = (index, range);
+            var key = (index, rangeKeyComponent, shape);
 
-            if (!auraPool.TryGetValue(key, out GameObject visualizeGO))
+            if (!visualizePool.TryGetValue(key, out GameObject visualizeGO))
             {
-                visualizeGO = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                visualizeGO = GameObject.CreatePrimitive(shape);
                 Object.Destroy(visualizeGO.GetComponent<Collider>());
-
-                auraPool.Add(key, visualizeGO);
-            }
-
-            visualizeGO.SetActive(true);
-
-            visualizeGO.transform.position = position;
-            visualizeGO.transform.localScale = new Vector3(range, range, range);
-
-            if (Buttons.GetIndex("Hidden on Camera").enabled)
-                visualizeGO.layer = 19;
-
-            Renderer auraRenderer = visualizeGO.GetComponent<Renderer>();
-
-            Color clr = color;
-            clr.a = alpha;
-            auraRenderer.material.shader = Shader.Find("GUI/Text Shader");
-            auraRenderer.material.color = clr;
-        }
-
-        public static readonly Dictionary<long, GameObject> cubePool = new Dictionary<long, GameObject>();
-        public static void VisualizeCube(Vector3 position, Quaternion rotation, Vector3 scale, Color color, long? indexId = null, float alpha = 0.25f)
-        {
-            long index = indexId ?? BitPackUtils.PackWorldPosForNetwork(position);
-            var key = index;
-
-            if (!cubePool.TryGetValue(key, out GameObject visualizeGO))
-            {
-                visualizeGO = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                Object.Destroy(visualizeGO.GetComponent<Collider>());
-
-                cubePool.Add(key, visualizeGO);
+                visualizePool.Add(key, visualizeGO);
             }
 
             visualizeGO.SetActive(true);
@@ -110,96 +80,26 @@ namespace Seralyth.Mods
             if (Buttons.GetIndex("Hidden on Camera").enabled)
                 visualizeGO.layer = 19;
 
-            Renderer auraRenderer = visualizeGO.GetComponent<Renderer>();
-
+            Renderer visualizeRenderer = visualizeGO.GetComponent<Renderer>();
             Color clr = color;
             clr.a = alpha;
-            auraRenderer.material.shader = Shader.Find("GUI/Text Shader");
-            auraRenderer.material.color = clr;
+            visualizeRenderer.material.shader = Shader.Find("GUI/Text Shader");
+            visualizeRenderer.material.color = clr;
         }
 
-        public static readonly Dictionary<long, GameObject> cylinderPool = new Dictionary<long, GameObject>();
-        public static void VisualizeCylinder(Vector3 position, Quaternion rotation, Vector3 scale, Color color, long? indexId = null, float alpha = 0.25f)
-        {
-            long index = indexId ?? BitPackUtils.PackWorldPosForNetwork(position);
-            var key = index;
-
-            if (!cylinderPool.TryGetValue(key, out GameObject visualizeGO))
-            {
-                visualizeGO = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                Object.Destroy(visualizeGO.GetComponent<Collider>());
-                cylinderPool.Add(key, visualizeGO);
-            }
-
-            visualizeGO.SetActive(true);
-
-            visualizeGO.transform.position = position;
-            visualizeGO.transform.localScale = scale;
-            visualizeGO.transform.rotation = rotation;
-
-            if (Buttons.GetIndex("Hidden on Camera").enabled)
-                visualizeGO.layer = 19;
-
-            Renderer auraRenderer = visualizeGO.GetComponent<Renderer>();
-
-            Color clr = color;
-            clr.a = alpha;
-            auraRenderer.material.shader = Shader.Find("GUI/Text Shader");
-            auraRenderer.material.color = clr;
-        }
-
-        public static GameObject VisualizeAuraObject(Vector3 position, float range, Color color, float alpha = 0.25f)
-        {
-            GameObject visualizeGO = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            Object.Destroy(visualizeGO.GetComponent<Collider>());
-
-            visualizeGO.SetActive(true);
-
-            visualizeGO.transform.position = position;
-            visualizeGO.transform.localScale = new Vector3(range, range, range);
-
-            if (Buttons.GetIndex("Hidden on Camera").enabled)
-                visualizeGO.layer = 19;
-
-            Renderer auraRenderer = visualizeGO.GetComponent<Renderer>();
-
-            Color clr = color;
-            clr.a = alpha;
-            auraRenderer.material.shader = Shader.Find("GUI/Text Shader");
-            auraRenderer.material.color = clr;
-
-            return visualizeGO;
-        }
-
-        public static GameObject VisualizeCubeObject(Vector3 position, Quaternion rotation, Vector3 scale, Color color, float alpha = 0.25f)
-        {
-            GameObject visualizeGO = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            Object.Destroy(visualizeGO.GetComponent<Collider>());
-
-            visualizeGO.SetActive(true);
-
-            visualizeGO.transform.position = position;
-            visualizeGO.transform.localScale = scale;
-            visualizeGO.transform.rotation = rotation;
-
-            if (Buttons.GetIndex("Hidden on Camera").enabled)
-                visualizeGO.layer = 19;
-
-            Renderer auraRenderer = visualizeGO.GetComponent<Renderer>();
-
-            Color clr = color;
-            clr.a = alpha;
-            auraRenderer.material.shader = Shader.Find("GUI/Text Shader");
-            auraRenderer.material.color = clr;
-
-            return visualizeGO;
-        }
+        private static float debugUpdateTimer;
 
         public static void ConductDebug()
         {
+            if (Time.time < debugUpdateTimer) return;
+            debugUpdateTimer = Time.time + 1f;
+
+            TextMeshPro title = GetObject("Environment Objects/LocalObjects_Prefab/TreeRoom/CodeOfConductHeadingText").GetComponent<TextMeshPro>();
+            TextMeshPro body = GetObject("Environment Objects/LocalObjects_Prefab/TreeRoom/COCBodyText_TitleData").GetComponent<TextMeshPro>();
+            title.text = "DEBUG INFO";
+            body.richText = true;
             string text = "";
             text += $"<color=blue><b>Seralyth</b></color> {PluginInfo.Version}  <color=grey>|</color>  Users Online:  {ServerData.onlineUsers}" + "\\n \\n";
-
             string red = "<color=red>" + MathF.Floor(PlayerPrefs.GetFloat("redValue") * 255f) + "</color>";
             string green = ", <color=green>" + MathF.Floor(PlayerPrefs.GetFloat("greenValue") * 255f) + "</color>";
             string blue = ", <color=blue>" + MathF.Floor(PlayerPrefs.GetFloat("blueValue") * 255f) + "</color>";
@@ -207,17 +107,14 @@ namespace Seralyth.Mods
             string greenS = ", <color=green>" + MathF.Round(PlayerPrefs.GetFloat("greenValue") * 9f) + "</color>";
             string blueS = ", <color=blue>" + MathF.Round(PlayerPrefs.GetFloat("blueValue") * 9f) + "</color>";
             text += "<color=green>Color</color><color=grey>:</color> " + red + green + blue + " <color=grey>[</color>" + redS + greenS + blueS + "<color=grey>]</color>\\n";
-
-            string master = PhotonNetwork.InRoom && PhotonNetwork.IsMasterClient ? "<color=grey> [</color><color=red>Master</color><color=grey>]</color>" : "";
+            string master = NetworkSystem.Instance.InRoom && PhotonNetwork.IsMasterClient ? "<color=grey> [</color><color=red>Master</color><color=grey>]</color>" : "";
             text += "<color=green>Name</color><color=grey>:</color> " + PhotonNetwork.LocalPlayer?.NickName + master + "\\n";
-
             text += "<color=green>ID</color><color=grey>:</color> " + (Settings.hideId ? "Hidden" : PhotonNetwork.LocalPlayer?.UserId) + "\\n";
-            text += "<color=green>Clip</color><color=grey>:</color> " + (GUIUtility.systemCopyBuffer?.Length > 35 ? GUIUtility.systemCopyBuffer[..35] : GUIUtility.systemCopyBuffer) + "\\n";
+            string clip = GUIUtility.systemCopyBuffer;
+            text += "<color=green>Clip</color><color=grey>:</color> " + (clip?.Length > 35 ? clip[..35] : clip) + "\\n";
             text += lastDeltaTime + " <color=green>FPS</color> <color=grey>|</color> " + PhotonNetwork.GetPing() + " <color=green>Ping</color>\\n";
-
-            string room = PhotonNetwork.InRoom ? NetworkSystem.Instance.SessionIsPrivate ? "Private" : "Public" : "Not in room";
+            string room = NetworkSystem.Instance.InRoom ? NetworkSystem.Instance.SessionIsPrivate ? "Private" : "Public" : "Not in room";
             text += "<color=green>" + NetworkSystem.Instance.regionNames[NetworkSystem.Instance.currentRegionIndex].ToUpper() + "</color> " + PhotonNetwork.PlayerList.Length + " <color=green>Players</color> <color=grey>|</color> " + room + "\\n \\n";
-
             string admin = "";
             if (Time.time > 5f)
             {
@@ -226,8 +123,7 @@ namespace Seralyth.Mods
             }
             text += "<color=green>Theme</color> " + themeType + admin + "\n";
             text += "<color=green>Preferences Directory</color><color=grey>:</color> " + $"{FileUtilities.GetGamePath()}/{PluginInfo.BaseDirectory}";
-
-            GetObject("Environment Objects/LocalObjects_Prefab/TreeRoom/COCBodyText_TitleData").GetComponent<TextMeshPro>().SafeSetText(text);
+            body.SafeSetText(text);
         }
 
         public static void ToggleSnow(bool enable)
@@ -308,7 +204,7 @@ namespace Seralyth.Mods
 
         public static void CoreESP()
         {
-            if (!PhotonNetwork.InRoom)
+            if (!NetworkSystem.Instance.InRoom)
                 return;
 
             bool fmt = Buttons.GetIndex("Follow Menu Theme").enabled;
@@ -325,13 +221,13 @@ namespace Seralyth.Mods
             for (int i = 0; i < cores.Count; i++)
             {
                 Transform corePosition = cores[i].transform;
-                VisualizeAura(corePosition.position, 0.15f, coreESPColor, i + 29875, coreESPColor.a);
+                Visualize(PrimitiveType.Sphere, corePosition.position, corePosition.rotation, corePosition.lossyScale, coreESPColor, i + 29875, coreESPColor.a);
             }
         }
 
         public static void CritterESP()
         {
-            if (!PhotonNetwork.InRoom)
+            if (!NetworkSystem.Instance.InRoom)
                 return;
 
             bool fmt = Buttons.GetIndex("Follow Menu Theme").enabled;
@@ -348,13 +244,13 @@ namespace Seralyth.Mods
             for (int i = 0; i < actors.Count; i++)
             {
                 Transform transform = actors[i].transform;
-                VisualizeAura(transform.position, 0.15f, critterESPColor, i - 192398, critterESPColor.a);
+                Visualize(PrimitiveType.Sphere, transform.position, transform.rotation, transform.lossyScale, critterESPColor, i - 192398, critterESPColor.a);
             }
         }
 
         public static void CreatureESP()
         {
-            if (!PhotonNetwork.InRoom)
+            if (!NetworkSystem.Instance.InRoom)
                 return;
 
             bool fmt = Buttons.GetIndex("Follow Menu Theme").enabled;
@@ -371,13 +267,13 @@ namespace Seralyth.Mods
             for (int i = 0; i < bugs.Length; i++)
             {
                 Transform transform = bugs[i].transform;
-                VisualizeAura(transform.position, 0.15f, critterESPColor, i - 201782, critterESPColor.a);
+                Visualize(PrimitiveType.Sphere, transform.position, transform.rotation, transform.lossyScale, critterESPColor, i - 201782, critterESPColor.a);
             }
         }
 
         public static void EnemyESP()
         {
-            if (!PhotonNetwork.InRoom)
+            if (!NetworkSystem.Instance.InRoom)
                 return;
 
             bool fmt = Buttons.GetIndex("Follow Menu Theme").enabled;
@@ -394,13 +290,13 @@ namespace Seralyth.Mods
             for (int i = 0; i < enemies.Count; i++)
             {
                 Transform enemy = enemies[i].transform;
-                VisualizeAura(enemy.position, 0.15f, coreESPColor, i + 451980, coreESPColor.a);
+                Visualize(PrimitiveType.Sphere, enemy.position, enemy.rotation, enemy.lossyScale, coreESPColor, i + 451980, coreESPColor.a);
             }
         }
 
         public static void ResourceESP()
         {
-            if (!PhotonNetwork.InRoom)
+            if (!NetworkSystem.Instance.InRoom)
                 return;
 
             bool fmt = Buttons.GetIndex("Follow Menu Theme").enabled;
@@ -417,7 +313,7 @@ namespace Seralyth.Mods
             for (int i = 0; i < resources.Count; i++)
             {
                 Transform resource = resources[i].transform;
-                VisualizeAura(resource.position, 0.15f, coreESPColor, i + 451961280, coreESPColor.a);
+                Visualize(PrimitiveType.Sphere, resource.position, resource.rotation, resource.lossyScale, coreESPColor, i + 451961280, coreESPColor.a);
             }
         }
 
@@ -439,7 +335,7 @@ namespace Seralyth.Mods
         private static float removeBlindfoldDelay;
         public static void RemoveBlindfold()
         {
-            if (PhotonNetwork.InRoom && Time.time > removeBlindfoldDelay)
+            if (NetworkSystem.Instance.InRoom && Time.time > removeBlindfoldDelay)
             {
                 removeBlindfoldDelay = Time.time + 0.5f;
                 GameObject mainCamera = GetObject("Player Objects/Player VR Controller/GorillaPlayer/TurnParent/Main Camera");
@@ -450,34 +346,6 @@ namespace Seralyth.Mods
                     if (v.name == "PropHunt_Blindfold_ForCameras_Prefab(Clone)")
                         Object.Destroy(v);
                 }
-            }
-        }
-
-        public static void WatchOn()
-        {
-            GameObject mainwatch = VRRig.LocalRig.transform.Find("rig/hand.L/huntcomputer (1)").gameObject;
-            regwatchobject = Object.Instantiate(mainwatch, rightHand ? VRRig.LocalRig.transform.Find("rig/hand.R").transform : VRRig.LocalRig.transform.Find("rig/hand.L").transform, false);
-            Object.Destroy(regwatchobject.GetComponent<GorillaHuntComputer>());
-            regwatchobject.SetActive(true);
-
-            Transform thething = regwatchobject.transform.Find("HuntWatch_ScreenLocal/Canvas/Anchor");
-            thething.Find("Hat").gameObject.SetActive(false);
-            thething.Find("Face").gameObject.SetActive(false);
-            thething.Find("Badge").gameObject.SetActive(false);
-            thething.Find("Material").gameObject.SetActive(false);
-            thething.Find("Left Hand").gameObject.SetActive(false);
-            thething.Find("Right Hand").gameObject.SetActive(false);
-
-            regwatchText = thething.Find("Text").gameObject;
-            regwatchShell = regwatchobject.transform.Find("HuntWatch_ScreenLocal").gameObject;
-
-            regwatchShell.GetComponent<Renderer>().material = CustomBoardManager.BoardMaterial;
-
-            if (rightHand)
-            {
-                regwatchShell.transform.localRotation = Quaternion.Euler(0f, 140f, 0f);
-                regwatchShell.transform.parent.localPosition += new Vector3(0.025f, 0f, 0f);
-                regwatchShell.transform.localPosition += new Vector3(0.025f, 0f, -0.035f);
             }
         }
 
@@ -575,6 +443,54 @@ namespace Seralyth.Mods
             }
         }
 
+        public static void InstantiateWatch()
+        {
+            GameObject mainwatch = VRRig.LocalRig.transform.Find("rig/hand.L/huntcomputer (1)").gameObject;
+            GameObject watch = Object.Instantiate(mainwatch,
+                rightHand ? VRRig.LocalRig.transform.Find("rig/hand.R").transform
+                          : VRRig.LocalRig.transform.Find("rig/hand.L").transform, false);
+
+            Object.DestroyImmediate(watch.GetComponent<GorillaHuntComputer>());
+
+            Transform anchor = watch.transform.Find("HuntWatch_ScreenLocal/Canvas/Anchor");
+            anchor.Find("Hat").gameObject.SetActive(false);
+            anchor.Find("Face").gameObject.SetActive(false);
+            anchor.Find("Badge").gameObject.SetActive(false);
+            anchor.Find("Material").gameObject.SetActive(false);
+            anchor.Find("Right Hand").gameObject.SetActive(false);
+            anchor.Find("Left Hand").gameObject.SetActive(false);
+
+            GameObject shell = watch.transform.Find("HuntWatch_ScreenLocal").gameObject;
+
+            if (rightHand)
+            {
+                shell.transform.localRotation = Quaternion.Euler(0f, 140f, 0f);
+                shell.transform.parent.localPosition += new Vector3(0.025f, 0f, 0f);
+                shell.transform.localPosition += new Vector3(0.025f, 0f, -0.035f);
+            }
+
+            GameObject textObject = anchor.Find("Text").gameObject;
+            Object.DestroyImmediate(textObject.GetComponent<Text>());
+
+            TextMeshProUGUI tmp = textObject.AddComponent<TextMeshProUGUI>();
+            tmp.SafeSetFont(activeFont);
+            tmp.SafeSetFontStyle(activeFontStyle);
+            tmp.SafeSetFontSize(10);
+            tmp.SafeSetWrappingMode(TextWrappingModes.Normal);
+            tmp.SafeSetOverflowMode(TextOverflowModes.Truncate);
+
+            Watches.Add(new WatchInfo
+            {
+                gameObject = watch,
+                text = tmp,
+                shell = shell,
+                indicator = anchor.Find("Left Hand").gameObject.GetComponent<Image>()
+            });
+        }
+
+        public static void WatchOn() =>
+            Watches[1].gameObject.SetActive(true);
+
         public static bool infoWatchMenuName;
         public static bool infoWatchTime;
         public static bool infoWatchClip;
@@ -582,33 +498,46 @@ namespace Seralyth.Mods
         public static bool infoWatchCode;
         public static void WatchStep()
         {
-            bool defaultWatch = !infoWatchMenuName && !infoWatchTime && !infoWatchClip && !infoWatchFPS && !infoWatchCode;
-            string watchText = "";
+            TextMeshProUGUI tmp = Watches[1].text;
 
-            Text watchTextComponent = regwatchText.GetComponent<Text>();
+            if (tmp)
+            {
+                bool defaultWatch = !infoWatchMenuName && !infoWatchTime && !infoWatchClip && !infoWatchFPS && !infoWatchCode;
 
-            if (infoWatchMenuName || defaultWatch) watchTextComponent.text = "Seralyth Menu\n<color=grey>";
-            if (doCustomName && (infoWatchMenuName || defaultWatch))
-                watchTextComponent.text = NoRichtextTags(customMenuName) + "\n<color=grey>";
-            if (!infoWatchMenuName && !defaultWatch)
-                watchTextComponent.text = "<color=grey>";
+                string watchText = "";
 
-            if (infoWatchFPS || defaultWatch) watchText += lastDeltaTime + " FPS\n";
-            if (infoWatchTime || defaultWatch) watchText += DateTime.Now.ToString("hh:mm tt") + "\n";
-            if (infoWatchCode) watchText += (PhotonNetwork.InRoom ? PhotonNetwork.CurrentRoom.Name : "Not in room") + "\n";
-            if (infoWatchClip) watchText += "Clip: " + (GUIUtility.systemCopyBuffer.Length > 20 ? GUIUtility.systemCopyBuffer[..20] : GUIUtility.systemCopyBuffer) + "\n";
+                if (infoWatchMenuName || defaultWatch)
+                    watchText = (doCustomName ? NoRichtextTags(customMenuName) : "Seralyth Menu") + "\n<color=grey>";
+                else if (!infoWatchMenuName && !defaultWatch)
+                    watchText = "<color=grey>";
 
-            watchText += "</color>";
-            watchTextComponent.color = textColors[0].GetCurrentColor();
-            watchTextComponent.text += watchText;
-            if (lowercaseMode)
-                watchTextComponent.text = watchTextComponent.text.ToLower();
-            if (uppercaseMode)
-                watchTextComponent.text = watchTextComponent.text.ToUpper();
+                if (infoWatchFPS || defaultWatch)
+                    watchText += lastDeltaTime + " FPS\n";
+
+                if (infoWatchTime || defaultWatch)
+                    watchText += DateTime.Now.ToString("hh:mm tt") + "\n";
+
+                if (infoWatchCode)
+                    watchText += (NetworkSystem.Instance.InRoom ? PhotonNetwork.CurrentRoom.Name : "Not in room") + "\n";
+
+                if (infoWatchClip)
+                {
+                    string clip = GUIUtility.systemCopyBuffer;
+                    watchText += "Clip: " + (clip.Length > 20 ? clip[..20] : clip) + "\n";
+                }
+
+                watchText += "</color>";
+                tmp.SafeSetText(lowercaseMode ? watchText.ToLower() : uppercaseMode ? watchText.ToUpper() : watchText);
+
+            }
+            else
+            {
+                LogManager.LogError("Watch text component not found");
+            }
         }
 
         public static void WatchOff() =>
-            Object.Destroy(regwatchobject);
+             Watches[1].gameObject.SetActive(false);
 
         public static Material oldSkyMat;
         public static void DoCustomSkyboxColor()
@@ -674,7 +603,8 @@ namespace Seralyth.Mods
         private static Texture2D tapTxt;
         private static Texture2D warningTxt;
 
-        private static readonly Dictionary<VRRig, object[]> handTaps = new Dictionary<VRRig, object[]>();
+        public static List<object[]> handTaps = new List<object[]>();
+
         public static void OnHandTapGamesenseRing(VRRig rig, Vector3 position)
         {
             if (rig.isLocal)
@@ -683,151 +613,95 @@ namespace Seralyth.Mods
             if (Vector3.Distance(GorillaTagger.Instance.bodyCollider.transform.position, position) > 20f)
                 return;
 
-            handTaps[rig] = new object[]
-            {
-                rig,
-                position,
-                Time.time,
-                null
-            };
-        }
-
-        public static void GamesenseRing()
-        {
             bool fmt = Buttons.GetIndex("Follow Menu Theme").enabled;
             bool hoc = Buttons.GetIndex("Hidden on Camera").enabled;
             bool tt = Buttons.GetIndex("Transparent Theme").enabled;
 
-            List<VRRig> toRemove = new List<VRRig>();
-            List<object[]> handTapValues = handTaps.Values.ToList();
+            GameObject cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            Object.Destroy(cube.GetComponent<Collider>());
+            if (hoc) cube.layer = 19;
 
-            for (int i = 0; i < handTaps.Count; i++)
+            if (tapMat == null)
             {
-                object[] handTapData = handTapValues[i];
-                VRRig rig = (VRRig)handTapData[0];
-                Vector3 position = (Vector3)handTapData[1];
+                tapMat = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
+                tapMat.SetFloat("_Surface", 1);
+                tapMat.SetFloat("_Blend", 0);
+                tapMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+                tapMat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+                tapMat.SetFloat("_ZWrite", 0);
+                tapMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                tapMat.renderQueue = (int)RenderQueue.Transparent;
+            }
 
-                float timestamp = (float)handTapData[2];
-                GameObject gameObject = (GameObject)handTapData[3];
+            if (tapTxt == null) tapTxt = LoadTextureFromURL($"{PluginInfo.ServerResourcePath}/Images/Mods/Visuals/footstep.png", "footstep.png");
+            if (warningTxt == null) warningTxt = LoadTextureFromURL($"{PluginInfo.ServerResourcePath}/Images/Mods/Visuals/warning.png", "warning.png");
 
-                if (Time.time > timestamp + 1f)
+            Renderer renderer = cube.GetComponent<Renderer>();
+            renderer.material = tapMat;
+            renderer.material.mainTexture = (VRRig.LocalRig.IsTagged() == rig.IsTagged()) ? tapTxt : warningTxt;
+
+            Color targetColor = rig.GetColor();
+            if (fmt) targetColor = backgroundColor.GetCurrentColor();
+            if (tt) targetColor = new Color(targetColor.r, targetColor.g, targetColor.b, 0.5f);
+            renderer.material.color = targetColor;
+
+            handTaps.Add(new object[] { rig, position, Time.time, cube, targetColor });
+        }
+
+        public static void GamesenseRing()
+        {
+            for (int i = handTaps.Count - 1; i >= 0; i--)
+            {
+                object[] ringData = handTaps[i];
+                Vector3 worldPos = (Vector3)ringData[1];
+                float timestamp = (float)ringData[2];
+                GameObject obj = (GameObject)ringData[3];
+                Color baseColor = (Color)ringData[4];
+
+                float age = Time.time - timestamp;
+
+                if (age > 1f || obj == null)
                 {
-                    toRemove.Add(rig);
+                    if (obj != null) Object.Destroy(obj);
+                    handTaps.RemoveAt(i);
                     continue;
                 }
 
-                if (gameObject == null)
-                {
-                    gameObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                    Object.Destroy(gameObject.GetComponent<Collider>());
+                float x = Vector3.Dot((worldPos - Camera.main.transform.position).normalized, Camera.main.transform.right);
+                float y = Vector3.Dot((worldPos - Camera.main.transform.position).normalized, Camera.main.transform.up);
 
-                    if (tapMat == null)
-                    {
-                        tapMat = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
+                Vector2 dir = new Vector2(x, y);
 
-                        if (tapTxt == null)
-                            tapTxt = LoadTextureFromURL($"{PluginInfo.ServerResourcePath}/Images/Mods/Visuals/footstep.png", "Images/Mods/Visuals/footstep.png");
+                obj.transform.position = Camera.main.transform.position + Camera.main.transform.forward * 0.5f
+                                           + (Camera.main.transform.right * dir.x + Camera.main.transform.up * dir.y) * 0.2f;
+                obj.transform.rotation = Quaternion.LookRotation(obj.transform.position - Camera.main.transform.position, Camera.main.transform.up);
+                obj.transform.localScale = new Vector3(0.05f, 0.05f, 0.01f);
 
-                        if (warningTxt == null)
-                            warningTxt = LoadTextureFromURL($"{PluginInfo.ServerResourcePath}/Images/Mods/Visuals/warning.png", "Images/Mods/Visuals/warning.png");
-
-                        tapMat.SetFloat("_Surface", 1);
-                        tapMat.SetFloat("_Blend", 0);
-                        tapMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
-                        tapMat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
-                        tapMat.SetFloat("_ZWrite", 0);
-                        tapMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                        tapMat.renderQueue = (int)RenderQueue.Transparent;
-                    }
-
-                    Color targetColor = rig.GetColor();
-
-                    if (hoc)
-                        gameObject.layer = 19;
-
-                    if (fmt)
-                        targetColor = backgroundColor.GetCurrentColor();
-                    if (tt)
-                        targetColor = new Color(targetColor.r, targetColor.g, targetColor.b, 0.5f);
-
-                    gameObject.GetComponent<Renderer>().material = tapMat;
-                    gameObject.GetComponent<Renderer>().material.mainTexture = VRRig.LocalRig.IsTagged() ? rig.IsTagged() ? tapTxt : warningTxt : rig.IsTagged() ? warningTxt : tapTxt;
-                    gameObject.GetComponent<Renderer>().material.color = targetColor;
-
-                    handTaps[rig][3] = gameObject;
-                }
-
-                Renderer renderer = gameObject.GetComponent<Renderer>();
-
-                Vector3 toTarget = position - Camera.main.transform.position;
-                toTarget.Normalize();
-
-                Vector3 camForward = Camera.main.transform.forward.normalized;
-                Vector3 camRight = Camera.main.transform.right.normalized;
-                Vector3 camUp = Camera.main.transform.up.normalized;
-
-                float x = Vector3.Dot(toTarget, camRight);
-                float y = Vector3.Dot(toTarget, camUp);
-
-                Vector2 dirInPlane = new Vector2(x, y).normalized;
-
-                float ringRadius = 0.2f;
-                Vector3 ringOffset = (camRight * dirInPlane.x + camUp * dirInPlane.y) * ringRadius;
-                Vector3 ringCenter = Camera.main.transform.position + camForward * 0.5f;
-
-                Vector3 finalPos = ringCenter + ringOffset;
-                gameObject.transform.position = finalPos;
-
-                gameObject.transform.rotation = Quaternion.LookRotation(finalPos - Camera.main.transform.position, -Camera.main.transform.up);
-                Camera.main.transform.forward.X_Z();
-
-                float t = Mathf.Lerp(1f, 0f, Time.time - timestamp);
-
-                Color color = renderer.material.color;
-                color.a = Mathf.Clamp01(t);
-                renderer.material.color = color;
-
-                gameObject.transform.localScale = new Vector3(0.05f, 0.05f, 0.01f);
-            }
-
-            foreach (VRRig removal in toRemove)
-            {
-                if ((GameObject)handTaps[removal][3] != null)
-                    Object.Destroy((GameObject)handTaps[removal][3]);
-
-                handTaps.Remove(removal);
+                float alpha = Mathf.Clamp01(1f - age);
+                obj.GetComponent<Renderer>().material.color = new Color(baseColor.r, baseColor.g, baseColor.b, alpha);
             }
         }
 
         public static void DisableGamesenseRing()
         {
-            foreach (var removal in handTaps.Where(removal => removal.Value[3] != null))
+            foreach (var ringData in handTaps)
             {
-                Object.Destroy((GameObject)removal.Value[3]);
+                GameObject obj = (GameObject)ringData[3];
+                if (obj != null) Object.Destroy(obj);
             }
 
             handTaps.Clear();
 
             HandTapPatch.OnHandTap -= OnHandTapGamesenseRing;
         }
-
         public static bool PerformanceVisuals;
 
         public static float PerformanceModeStep = 0.2f;
         public static int PerformanceModeStepIndex = 2;
-        public static void ChangePerformanceModeVisualStep(bool positive = true)
+        public static void ApplyPerformanceModeVisualStep(int index)
         {
-            if (positive)
-                PerformanceModeStepIndex++;
-            else
-                PerformanceModeStepIndex--;
-
-            PerformanceModeStepIndex %= 11;
-            if (PerformanceModeStepIndex < 0)
-                PerformanceModeStepIndex = 10;
-
-            PerformanceModeStep = PerformanceModeStepIndex / 10f;
-            Buttons.GetIndex("Change Performance Visuals Step").overlapText = "Change Performance Visuals Step <color=grey>[</color><color=green>" + PerformanceModeStep + "</color><color=grey>]</color>";
+            PerformanceModeStepIndex = index;
+            PerformanceModeStep = index / 10f;
         }
 
         public static float PerformanceVisualDelay;
@@ -914,7 +788,7 @@ namespace Seralyth.Mods
 
         public static void ExtraRoomInfo(bool? overlapInRoom = null)
         {
-            if (overlapInRoom ?? PhotonNetwork.InRoom)
+            if (overlapInRoom ?? NetworkSystem.Instance.InRoom)
             {
                 NetworkSystem.Instance.CurrentRoom.CustomProps.TryGetValue("platform", out var platform);
                 NetworkSystem.Instance.CurrentRoom.CustomProps.TryGetValue("language", out var language);
@@ -964,7 +838,7 @@ namespace Seralyth.Mods
             if (DoPerformanceCheck())
                 return;
 
-            if (PhotonNetwork.InRoom)
+            if (NetworkSystem.Instance.InRoom)
             {
                 bool isThereTagged = InfectedList().Count > 0;
 
@@ -999,7 +873,7 @@ namespace Seralyth.Mods
         public static void PingOverlay()
         {
             VRRig masterRig = PhotonNetwork.MasterClient?.VRRig();
-            if (!PhotonNetwork.InRoom || PhotonNetwork.IsMasterClient || masterRig == null || !playerPing.ContainsKey(masterRig))
+            if (!NetworkSystem.Instance.InRoom || PhotonNetwork.IsMasterClient || masterRig == null || !playerPing.ContainsKey(masterRig))
             {
                 NotificationManager.information["Ping"] = PhotonNetwork.GetPing() + "ms";
                 return;
@@ -1013,7 +887,7 @@ namespace Seralyth.Mods
             if (DoPerformanceCheck())
                 return;
             float closest = float.MaxValue;
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 if (vrrig.IsTagged() != VRRig.LocalRig.IsTagged())
                 {
@@ -1107,7 +981,7 @@ namespace Seralyth.Mods
             if (!VRRig.LocalRig.IsTagged())
             {
                 float closest = float.MaxValue;
-                foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+                foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
                 {
                     if (vrrig.IsTagged() != VRRig.LocalRig.IsTagged())
                     {
@@ -1140,7 +1014,7 @@ namespace Seralyth.Mods
             if (DoPerformanceCheck())
                 return;
 
-            if (PhotonNetwork.InRoom)
+            if (NetworkSystem.Instance.InRoom)
             {
                 bool isThereTagged = InfectedList().Count > 0;
                 int left = PhotonNetwork.PlayerList.Length - InfectedList().Count;
@@ -1268,7 +1142,7 @@ namespace Seralyth.Mods
         {
             List<VRRig> toRemove = new List<VRRig>();
 
-            foreach (var lines in predictions.Where(lines => !VRRigCache.ActiveRigs.Contains(lines.Key)))
+            foreach (var lines in predictions.Where(lines => !VRRigExtensions.ActiveRigs.Contains(lines.Key)))
             {
                 toRemove.Add(lines.Key);
                 Object.Destroy(lines.Value.gameObject);
@@ -1282,7 +1156,7 @@ namespace Seralyth.Mods
             bool tt = Buttons.GetIndex("Transparent Theme").enabled;
             bool thinTracers = Buttons.GetIndex("Thin Tracers").enabled;
 
-            foreach (var rig in VRRigCache.ActiveRigs.Where(rig => !rig.isLocal))
+            foreach (var rig in VRRigExtensions.ActiveRigs.Where(rig => !rig.isLocal))
             {
                 if (!predictions.TryGetValue(rig, out LineRenderer Line))
                 {
@@ -1345,7 +1219,7 @@ namespace Seralyth.Mods
 
             List<VRRig> toRemove = new List<VRRig>();
 
-            foreach (var box in hitboxESP.Where(box => !VRRigCache.ActiveRigs.Contains(box.Key)))
+            foreach (var box in hitboxESP.Where(box => !VRRigExtensions.ActiveRigs.Contains(box.Key)))
             {
                 toRemove.Add(box.Key);
                 Object.Destroy(box.Value);
@@ -1354,7 +1228,7 @@ namespace Seralyth.Mods
             foreach (VRRig rig in toRemove)
                 hitboxESP.Remove(rig);
 
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal))
+            foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal))
             {
                 if (!hitboxESP.TryGetValue(vrrig, out GameObject box))
                 {
@@ -1480,7 +1354,7 @@ namespace Seralyth.Mods
 
             LoopProjectileArray(ProjectileTracker.m_localProjectiles);
 
-            foreach (VRRig rig in VRRigCache.ActiveRigs)
+            foreach (VRRig rig in VRRigExtensions.ActiveRigs)
             {
                 if (rig.IsLocal()) continue;
 
@@ -1666,7 +1540,7 @@ namespace Seralyth.Mods
                 {
                     Transform child = triggers.transform.GetChild(i);
                     if (child.gameObject.activeSelf)
-                        VisualizeCube(child.position, child.rotation, child.lossyScale, Color.red);
+                        Visualize(PrimitiveType.Cube, child.position, child.rotation, child.lossyScale, Color.red);
                 }
                 catch { }
             }
@@ -1678,7 +1552,7 @@ namespace Seralyth.Mods
             {
                 try
                 {
-                    VisualizeCube(wind.transform.position, wind.transform.rotation, wind.transform.lossyScale, Color.blue);
+                    Visualize(PrimitiveType.Cube, wind.transform.position, wind.transform.rotation, wind.transform.lossyScale, Color.blue);
                 }
                 catch { }
             }
@@ -1693,13 +1567,13 @@ namespace Seralyth.Mods
                 {
                     Transform child = triggers.transform.GetChild(i);
                     if (child.gameObject.activeSelf)
-                        VisualizeCube(child.position, child.rotation, child.lossyScale, backgroundColor.GetCurrentColor());
+                        Visualize(PrimitiveType.Cube, child.position, child.rotation, child.lossyScale, backgroundColor.GetCurrentColor());
                 }
                 catch { }
             }
         }
 
-        private static readonly Dictionary<VRRig, List<int>> ntDistanceList = new Dictionary<VRRig, List<int>>();
+        public static readonly Dictionary<VRRig, List<int>> ntDistanceList = new Dictionary<VRRig, List<int>>();
         public static float GetTagDistance(VRRig rig)
         {
             if (ntDistanceList.ContainsKey(rig))
@@ -1754,13 +1628,13 @@ namespace Seralyth.Mods
         public static void NameTags()
         {
             List<KeyValuePair<VRRig, GameObject>> nametagsCopy = nametags.ToList();
-            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigCache.ActiveRigs.Contains(nametag.Key)))
+            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigExtensions.ActiveRigs.Contains(nametag.Key)))
             {
                 Object.Destroy(nametag.Value);
                 nametags.Remove(nametag.Key);
             }
 
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal || selfNameTag))
+            foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal || selfNameTag))
             {
                 if (!nametags.ContainsKey(vrrig))
                 {
@@ -1806,13 +1680,13 @@ namespace Seralyth.Mods
         public static void VelocityTags()
         {
             List<KeyValuePair<VRRig, GameObject>> nametagsCopy = velnametags.ToList();
-            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigCache.ActiveRigs.Contains(nametag.Key)))
+            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigExtensions.ActiveRigs.Contains(nametag.Key)))
             {
                 Object.Destroy(nametag.Value);
                 velnametags.Remove(nametag.Key);
             }
 
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 try
                 {
@@ -1864,13 +1738,13 @@ namespace Seralyth.Mods
         public static void FPSTags()
         {
             List<KeyValuePair<VRRig, GameObject>> nametagsCopy = fpsNametags.ToList();
-            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigCache.ActiveRigs.Contains(nametag.Key)))
+            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigExtensions.ActiveRigs.Contains(nametag.Key)))
             {
                 Object.Destroy(nametag.Value);
                 fpsNametags.Remove(nametag.Key);
             }
 
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 try
                 {
@@ -1922,13 +1796,13 @@ namespace Seralyth.Mods
         public static void IDTags()
         {
             List<KeyValuePair<VRRig, GameObject>> nametagsCopy = idNameTags.ToList();
-            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigCache.ActiveRigs.Contains(nametag.Key)))
+            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigExtensions.ActiveRigs.Contains(nametag.Key)))
             {
                 Object.Destroy(nametag.Value);
                 idNameTags.Remove(nametag.Key);
             }
 
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 try
                 {
@@ -1980,13 +1854,13 @@ namespace Seralyth.Mods
         public static void PlatformTags()
         {
             List<KeyValuePair<VRRig, GameObject>> nametagsCopy = platformTags.ToList();
-            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigCache.ActiveRigs.Contains(nametag.Key)))
+            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigExtensions.ActiveRigs.Contains(nametag.Key)))
             {
                 Object.Destroy(nametag.Value);
                 platformTags.Remove(nametag.Key);
             }
 
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 try
                 {
@@ -2040,7 +1914,7 @@ namespace Seralyth.Mods
             List<KeyValuePair<VRRig, GameObject>> kidNameTagsCopy = kidNameTags.ToList();
             foreach (KeyValuePair<VRRig, GameObject> nametag in kidNameTagsCopy)
             {
-                if (!VRRigCache.ActiveRigs.Contains(nametag.Key))
+                if (!VRRigExtensions.ActiveRigs.Contains(nametag.Key))
                 {
                     Object.Destroy(nametag.Value);
                     kidNameTags.Remove(nametag.Key);
@@ -2055,7 +1929,7 @@ namespace Seralyth.Mods
                 }
             }
 
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 try
                 {
@@ -2111,7 +1985,7 @@ namespace Seralyth.Mods
             List<KeyValuePair<VRRig, GameObject>> subNameTagsCopy = subNameTags.ToList();
             foreach (KeyValuePair<VRRig, GameObject> nametag in subNameTagsCopy)
             {
-                if (!VRRigCache.ActiveRigs.Contains(nametag.Key))
+                if (!VRRigExtensions.ActiveRigs.Contains(nametag.Key))
                 {
                     Object.Destroy(nametag.Value);
                     subNameTags.Remove(nametag.Key);
@@ -2126,7 +2000,7 @@ namespace Seralyth.Mods
                 }
             }
 
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 try
                 {
@@ -2181,13 +2055,13 @@ namespace Seralyth.Mods
         public static void CreationDateTags()
         {
             List<KeyValuePair<VRRig, GameObject>> nametagsCopy = creationDateTags.ToList();
-            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigCache.ActiveRigs.Contains(nametag.Key)))
+            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigExtensions.ActiveRigs.Contains(nametag.Key)))
             {
                 Object.Destroy(nametag.Value);
                 creationDateTags.Remove(nametag.Key);
             }
 
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 try
                 {
@@ -2239,13 +2113,13 @@ namespace Seralyth.Mods
         public static void PingTags()
         {
             List<KeyValuePair<VRRig, GameObject>> nametagsCopy = pingNameTags.ToList();
-            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigCache.ActiveRigs.Contains(nametag.Key)))
+            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigExtensions.ActiveRigs.Contains(nametag.Key)))
             {
                 Object.Destroy(nametag.Value);
                 pingNameTags.Remove(nametag.Key);
             }
 
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 try
                 {
@@ -2297,13 +2171,13 @@ namespace Seralyth.Mods
         public static void TurnTags()
         {
             List<KeyValuePair<VRRig, GameObject>> nametagsCopy = turnNameTags.ToList();
-            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigCache.ActiveRigs.Contains(nametag.Key)))
+            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigExtensions.ActiveRigs.Contains(nametag.Key)))
             {
                 Object.Destroy(nametag.Value);
                 turnNameTags.Remove(nametag.Key);
             }
 
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 try
                 {
@@ -2358,13 +2232,13 @@ namespace Seralyth.Mods
         public static void TaggedTags()
         {
             List<KeyValuePair<VRRig, GameObject>> nametagsCopy = taggedNameTags.ToList();
-            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigCache.ActiveRigs.Contains(nametag.Key)))
+            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigExtensions.ActiveRigs.Contains(nametag.Key)))
             {
                 Object.Destroy(nametag.Value);
                 taggedNameTags.Remove(nametag.Key);
             }
 
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 try
                 {
@@ -2470,7 +2344,6 @@ namespace Seralyth.Mods
             { "dark", "Shiba GT Dark" },
             { "hidden menu", "Hidden" },
             { "oblivionuser", "Oblivion" },
-            { "hgrehngio889584739_hugb\n", "Resurgence" },
             { "eyerock reborn", "Eye Rock" },
             { "asteroidlite", "Asteroid Lite" },
             { "elux", "Elux" },
@@ -2478,7 +2351,6 @@ namespace Seralyth.Mods
             { "GFaces", "G Faces" },
             { "github.com/maroon-shadow/SimpleBoards", "Simple Boards" },
             { "ObsidianMC", "Obsidian" },
-            { "hgrehngio889584739_hugb", "Resurgence" },
             { "GTrials", "G Trials" },
             { "github.com/ZlothY29IQ/GorillaMediaDisplay", "Gorilla Media Display" },
             { "github.com/ZlothY29IQ/TooMuchInfo", "Too Much Info" },
@@ -2501,7 +2373,6 @@ namespace Seralyth.Mods
             { "Gorilla Track", "Body Track" },
             { "CustomMaterial", "Custom Cosmetics" },
             { "I like cheese", "Rec Room Rig" },
-            { "silliness", "Silliness" },
             { "EmoteWheel", "Fortnite Emote Wheel" },
             { "untitled", "Untitled" },
             { "BoyDoILoveInformation Public", "BoyDoILoveInformation" },
@@ -2517,13 +2388,13 @@ namespace Seralyth.Mods
         public static void ModTags()
         {
             List<KeyValuePair<VRRig, GameObject>> nametagsCopy = modNameTags.ToList();
-            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigCache.ActiveRigs.Contains(nametag.Key)))
+            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigExtensions.ActiveRigs.Contains(nametag.Key)))
             {
                 Object.Destroy(nametag.Value);
                 modNameTags.Remove(nametag.Key);
             }
 
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 try
                 {
@@ -2622,13 +2493,13 @@ namespace Seralyth.Mods
         public static void CosmeticTags()
         {
             List<KeyValuePair<VRRig, GameObject>> nametagsCopy = cosmeticNameTags.ToList();
-            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigCache.ActiveRigs.Contains(nametag.Key)))
+            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigExtensions.ActiveRigs.Contains(nametag.Key)))
             {
                 Object.Destroy(nametag.Value);
                 cosmeticNameTags.Remove(nametag.Key);
             }
 
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 try
                 {
@@ -2794,13 +2665,13 @@ namespace Seralyth.Mods
         public static void VerifiedTags()
         {
             List<KeyValuePair<VRRig, GameObject>> nametagsCopy = verifiedNameTags.ToList();
-            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigCache.ActiveRigs.Contains(nametag.Key)))
+            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigExtensions.ActiveRigs.Contains(nametag.Key)))
             {
                 Object.Destroy(nametag.Value);
                 verifiedNameTags.Remove(nametag.Key);
             }
 
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 try
                 {
@@ -2870,7 +2741,7 @@ namespace Seralyth.Mods
             List<KeyValuePair<VRRig, GameObject>> crashedNameTagsCopy = crashedNameTags.ToList();
             foreach (KeyValuePair<VRRig, GameObject> nametag in crashedNameTagsCopy)
             {
-                if (!VRRigCache.ActiveRigs.Contains(nametag.Key))
+                if (!VRRigExtensions.ActiveRigs.Contains(nametag.Key))
                 {
                     Object.Destroy(nametag.Value);
                     crashedNameTags.Remove(nametag.Key);
@@ -2886,7 +2757,7 @@ namespace Seralyth.Mods
                 }
             }
 
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 try
                 {
@@ -2991,7 +2862,7 @@ namespace Seralyth.Mods
         {
             bool hoc = Buttons.GetIndex("Hidden on Camera").enabled;
             List<KeyValuePair<VRRig, GameObject>> nametagsCopy = compactNameTags.ToList();
-            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigCache.ActiveRigs.Contains(nametag.Key)))
+            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigExtensions.ActiveRigs.Contains(nametag.Key)))
             {
                 Object.Destroy(nametag.Value);
                 Object.Destroy(compactTagBackgrounds[nametag.Key]);
@@ -2999,7 +2870,7 @@ namespace Seralyth.Mods
                 compactTagBackgrounds.Remove(nametag.Key);
             }
 
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 try
                 {
@@ -3078,7 +2949,14 @@ namespace Seralyth.Mods
                         Transform infoBgTr = bgCont.transform.Find("infobg");
                         Transform nameBgTr = bgCont.transform.Find("namebg");
 
-                        string tagText = $"{(vrrig.GetTruePing() > 2500 ? "[<color=red>Crashed</color>] | " : "")}[<color=#00FFFF>{GetCreationDate(vrrig.GetPlayer().UserId, null, "MMM dd, yyyy")}</color>] | [{GetPrettyPlatform(vrrig)}] | [Ping: {GetPrettyPing(vrrig)}] | [FPS: {GetPrettyFPS(vrrig)}]{(vrrig.GetPlayer().IsMasterClient ? " | [<color=#00FFFF>Master</color>]" : "")}";
+                        string tagText =
+                            $"{(vrrig.GetTruePing() > 2500 && !vrrig.IsLocal() ? "[<color=red>Crashed</color>] | " : "")}" +
+                            $"[<color=#00FFFF>{GetCreationDate(vrrig.GetPlayer().UserId, null, "MMM dd, yyyy")}</color>] | " +
+                            $"[{GetPrettyPlatform(vrrig)}] | " +
+                            $"[Ping: {GetPrettyPing(vrrig)}] | " +
+                            $"[FPS: {GetPrettyFPS(vrrig)}]" +
+                            $"{(vrrig.IsVIMSubscriber() ? " | [<color=yellow>VIM Subscriber</color>]" : "")}" +
+                            $"{(vrrig.GetPlayer().IsMasterClient ? " | [<color=#00FFFF>Master</color>]" : "")}";
 
                         if (NameTagOptimize())
                         {
@@ -3091,11 +2969,10 @@ namespace Seralyth.Mods
                         TextMeshPro tm = infoTextTr.GetComponent<TextMeshPro>();
                         if (nameTagChams)
                             tm.Chams();
-                        string plainText = System.Text.RegularExpressions.Regex.Replace(tagText, "<.*?>", string.Empty);
+                        string plainText = NoRichtextTags(tagText);
                         float textWidth = tm.GetPreferredValues(plainText).x * 0.65f;
                         float bgHeight = textWidth + 0.15f;
 
-                        // nametag part inherits the player color
                         string playerName = CleanPlayerName(vrrig.GetPlayer().NickName);
                         TextMeshPro nameTm = nameTextTr.GetComponent<TextMeshPro>();
 
@@ -3167,7 +3044,7 @@ namespace Seralyth.Mods
             bool hoc = Buttons.GetIndex("Hidden on Camera").enabled;
 
             List<KeyValuePair<VRRig, GameObject>> tagCopy = minecraftNameTags.ToList();
-            foreach (var tag in tagCopy.Where(tag => !VRRigCache.ActiveRigs.Contains(tag.Key)))
+            foreach (var tag in tagCopy.Where(tag => !VRRigExtensions.ActiveRigs.Contains(tag.Key)))
             {
                 Object.Destroy(tag.Value);
                 Object.Destroy(minecraftTagBackgrounds[tag.Key]);
@@ -3175,7 +3052,7 @@ namespace Seralyth.Mods
                 minecraftTagBackgrounds.Remove(tag.Key);
             }
 
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 if (vrrig.isLocal && !selfNameTag)
                     continue;
@@ -3259,13 +3136,13 @@ namespace Seralyth.Mods
             bool hoc = Buttons.GetIndex("Hidden on Camera").enabled;
 
             List<KeyValuePair<VRRig, GameObject>> nametagsCopy = castingNameTags.ToList();
-            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigCache.ActiveRigs.Contains(nametag.Key)))
+            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigExtensions.ActiveRigs.Contains(nametag.Key)))
             {
                 Object.Destroy(nametag.Value);
                 castingNameTags.Remove(nametag.Key);
             }
 
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 try
                 {
@@ -3330,26 +3207,31 @@ namespace Seralyth.Mods
 
         public static void FixRigColors()
         {
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => vrrig.mainSkin.material.name.Contains("gorilla_body") && vrrig.mainSkin.material.shader == Shader.Find("GorillaTag/UberShader")))
+            foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => vrrig.mainSkin.sharedMaterial.name.Contains("gorilla_body") && vrrig.mainSkin.sharedMaterial.shader == Shader.Find("GorillaTag/UberShader")))
                 vrrig.mainSkin.material.color = vrrig.playerColor;
         }
 
         public static string _leavesName;
+
         public static string LeavesName
         {
             get
             {
                 if (_leavesName == null)
                 {
-                    var matchingObjects = GetObject("Environment Objects/LocalObjects_Prefab/Forest")
+                    var forest = GetObject("Environment Objects/LocalObjects_Prefab/Forest");
+
+                    _leavesName = forest
                         .GetComponentsInChildren<Transform>(true)
-                        .Where(t => t.name.StartsWith("UnityTempFile"))
+                        .Where(t =>
+                            t.name.StartsWith("UnityTempFile") &&
+                            t.parent != null &&
+                            t.parent == forest.transform)
                         .GroupBy(t => t.name)
-                        .FirstOrDefault(g => g.Count() == 3);
-
-                    _leavesName = matchingObjects?.Key ?? "UnityTempFile";
+                        .Where(g => g.Count() == 3)
+                        .OrderByDescending(g => g.First().GetSiblingIndex())
+                        .FirstOrDefault()?.Key ?? "UnityTempFile";
                 }
-
                 return _leavesName;
             }
         }
@@ -3488,7 +3370,7 @@ namespace Seralyth.Mods
 
         public static void NoSmoothRigs()
         {
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal))
+            foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal))
             {
                 vrrig.lerpValueBody = 2f;
                 vrrig.lerpValueFingers = 1f;
@@ -3497,7 +3379,7 @@ namespace Seralyth.Mods
 
         public static void ReSmoothRigs()
         {
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal))
+            foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal))
             {
                 vrrig.lerpValueBody = VRRig.LocalRig.lerpValueBody;
                 vrrig.lerpValueFingers = VRRig.LocalRig.lerpValueFingers;
@@ -3553,10 +3435,10 @@ namespace Seralyth.Mods
         private static readonly Dictionary<VRRig, GameObject> cosmeticIndicators = new Dictionary<VRRig, GameObject>();
         private static readonly Dictionary<string, Texture2D> cosmeticTextures = new Dictionary<string, Texture2D>();
         private static Material cosmeticMat;
-        public static void CosmeticESP()
+        public static void CosmeticIndicators()
         {
             List<KeyValuePair<VRRig, GameObject>> indicatorCopy = cosmeticIndicators.ToList();
-            foreach (var nametag in indicatorCopy.Where(nametag => !VRRigCache.ActiveRigs.Contains(nametag.Key)))
+            foreach (var nametag in indicatorCopy.Where(nametag => !VRRigExtensions.ActiveRigs.Contains(nametag.Key)))
             {
                 Object.Destroy(nametag.Value);
                 cosmeticIndicators.Remove(nametag.Key);
@@ -3572,7 +3454,7 @@ namespace Seralyth.Mods
                 ("LBANI.", "aa")
             };
 
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 string currentCosmetic = null;
                 foreach (var (codename, name) in cosmetics)
@@ -3609,10 +3491,15 @@ namespace Seralyth.Mods
                     indicator.transform.position = vrrig.headMesh.transform.position + vrrig.headMesh.transform.up * (Classes.Menu.Console.GetIndicatorDistance(vrrig) * vrrig.scaleFactor);
                     indicator.transform.LookAt(GorillaTagger.Instance.headCollider.transform.position);
                 }
+                else if (currentCosmetic == null && cosmeticIndicators.TryGetValue(vrrig, out GameObject staleIndicator))
+                {
+                    Object.Destroy(staleIndicator);
+                    cosmeticIndicators.Remove(vrrig);
+                }
             }
         }
 
-        public static void DisableCosmeticESP()
+        public static void DisableCosmeticIndicators()
         {
             foreach (KeyValuePair<VRRig, GameObject> nametag in cosmeticIndicators)
                 Object.Destroy(nametag.Value);
@@ -3639,13 +3526,13 @@ namespace Seralyth.Mods
         public static void PlatformIndicators()
         {
             List<KeyValuePair<VRRig, GameObject>> indicatorCopy = platformIndicators.ToList();
-            foreach (var nametag in indicatorCopy.Where(nametag => !VRRigCache.ActiveRigs.Contains(nametag.Key)))
+            foreach (var nametag in indicatorCopy.Where(nametag => !VRRigExtensions.ActiveRigs.Contains(nametag.Key)))
             {
                 Object.Destroy(nametag.Value);
                 platformIndicators.Remove(nametag.Key);
             }
 
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal || selfNameTag))
+            foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal || selfNameTag))
             {
                 if (!platformIndicators.TryGetValue(vrrig, out GameObject indicator))
                 {
@@ -3680,13 +3567,13 @@ namespace Seralyth.Mods
         public static void PlatformESP()
         {
             List<KeyValuePair<VRRig, GameObject>> indicatorCopy = platformIndicators.ToList();
-            foreach (var nametag in indicatorCopy.Where(nametag => !VRRigCache.ActiveRigs.Contains(nametag.Key)))
+            foreach (var nametag in indicatorCopy.Where(nametag => !VRRigExtensions.ActiveRigs.Contains(nametag.Key)))
             {
                 Object.Destroy(nametag.Value);
                 platformIndicators.Remove(nametag.Key);
             }
 
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal || selfNameTag))
+            foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal || selfNameTag))
             {
                 if (!platformIndicators.TryGetValue(vrrig, out GameObject indicator))
                 {
@@ -3727,13 +3614,13 @@ namespace Seralyth.Mods
         public static void VoiceIndicators()
         {
             List<KeyValuePair<VRRig, GameObject>> indicatorCopy = voiceIndicators.ToList();
-            foreach (var nametag in indicatorCopy.Where(nametag => !VRRigCache.ActiveRigs.Contains(nametag.Key)))
+            foreach (var nametag in indicatorCopy.Where(nametag => !VRRigExtensions.ActiveRigs.Contains(nametag.Key)))
             {
                 Object.Destroy(nametag.Value);
                 voiceIndicators.Remove(nametag.Key);
             }
 
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 if (!vrrig.isLocal || selfNameTag)
                 {
@@ -3790,21 +3677,17 @@ namespace Seralyth.Mods
         public static void VoiceESP()
         {
             List<KeyValuePair<VRRig, GameObject>> indicatorCopy = voiceIndicators.ToList();
-            foreach (var nametag in indicatorCopy.Where(nametag => !VRRigCache.ActiveRigs.Contains(nametag.Key)))
+            foreach (var nametag in indicatorCopy.Where(nametag => !VRRigExtensions.ActiveRigs.Contains(nametag.Key)))
             {
                 Object.Destroy(nametag.Value);
                 voiceIndicators.Remove(nametag.Key);
             }
 
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 if (!vrrig.isLocal)
                 {
-                    float size = 0f;
-                    GorillaSpeakerLoudness recorder = vrrig.GetComponent<GorillaSpeakerLoudness>();
-                    if (recorder != null)
-                        size = recorder.Loudness * 3f;
-
+                    float size = vrrig.GetRecorderLoudness() * 3f;
                     if (size > 0f)
                     {
                         if (!voiceIndicators.TryGetValue(vrrig, out GameObject volIndicator))
@@ -3849,6 +3732,74 @@ namespace Seralyth.Mods
             voiceIndicators.Clear();
         }
 
+        private static readonly Dictionary<VRRig, GameObject> gripIndicators = new Dictionary<VRRig, GameObject>();
+        private static Material gripEspMat;
+        private static Texture2D gripTxt;
+        public static void GripESP()
+        {
+            List<KeyValuePair<VRRig, GameObject>> indicatorCopy = gripIndicators.ToList();
+            foreach (var nametag in indicatorCopy.Where(nametag => !VRRigExtensions.ActiveRigs.Contains(nametag.Key)))
+            {
+                Object.Destroy(nametag.Value);
+                gripIndicators.Remove(nametag.Key);
+            }
+
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
+            {
+                if (vrrig.IsLocal())
+                    continue;
+
+                bool grabbable = vrrig.IsLeftHandGrabbable() || vrrig.IsRightHandGrabbable();
+
+                if (!gripIndicators.TryGetValue(vrrig, out GameObject gripIcon) || gripIcon == null)
+                {
+                    gripIcon = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                    Object.Destroy(gripIcon.GetComponent<Collider>());
+
+                    if (gripEspMat == null)
+                    {
+                        gripEspMat = new Material(Shader.Find("Sprites/Default"));
+
+                        if (nameTagChams)
+                        {
+                            gripEspMat.SetInt("_SrcBlend", (int)BlendMode.One);
+                            gripEspMat.SetInt("_DstBlend", (int)BlendMode.Zero);
+                            gripEspMat.SetInt("_ZWrite", 0);
+                            gripEspMat.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                            gripEspMat.renderQueue = (int)RenderQueue.Overlay;
+                        }
+
+                        if (gripTxt == null)
+                            gripTxt = LoadTextureFromURL($"{PluginInfo.ServerResourcePath}/Images/Mods/Visuals/grip.png", $"Images/Mods/Visuals/grip.png");
+
+                        gripEspMat.mainTexture = gripTxt;
+                    }
+
+                    gripIcon.GetComponent<Renderer>().material = gripEspMat;
+                    gripIndicators.Add(vrrig, gripIcon);
+                }
+
+                Renderer renderer = gripIcon.GetComponent<Renderer>();
+                renderer.enabled = grabbable;
+
+                if (grabbable)
+                {
+                    Vector3 tagPosition = GetNameTagPosition(vrrig);
+                    renderer.material.color = vrrig.GetColor();
+                    gripIcon.transform.localScale = new Vector3(0.5f, 0.5f, 0.01f) * vrrig.scaleFactor;
+                    gripIcon.transform.position = tagPosition;
+                    gripIcon.transform.LookAt(GorillaTagger.Instance.headCollider.transform.position);
+                }
+            }
+        }
+
+        public static void DisableGripESP()
+        {
+            foreach (KeyValuePair<VRRig, GameObject> nametag in gripIndicators)
+                Object.Destroy(nametag.Value);
+            gripIndicators.Clear();
+        }
+
         private static GameObject l;
         private static GameObject r;
 
@@ -3880,7 +3831,7 @@ namespace Seralyth.Mods
             l.transform.position = ControllerUtilities.GetTrueLeftHand().position;
             r.transform.position = ControllerUtilities.GetTrueRightHand().position;
             VRRig.LocalRig.mainSkin.material.shader = Shader.Find("GUI/Text Shader");
-            VRRig.LocalRig.mainSkin.material.color = new Color(VRRig.LocalRig.mainSkin.material.color.r, VRRig.LocalRig.mainSkin.material.color.g, VRRig.LocalRig.mainSkin.material.color.b, 0f);
+            VRRig.LocalRig.mainSkin.material.color = new Color(VRRig.LocalRig.mainSkin.sharedMaterial.color.r, VRRig.LocalRig.mainSkin.sharedMaterial.color.g, VRRig.LocalRig.mainSkin.sharedMaterial.color.b, 0f);
             UpdateLimbColor();
         }
 
@@ -3890,7 +3841,7 @@ namespace Seralyth.Mods
             Object.Destroy(r);
 
             VRRig.LocalRig.mainSkin.material.shader = Shader.Find("GorillaTag/UberShader");
-            VRRig.LocalRig.mainSkin.material.color = new Color(VRRig.LocalRig.mainSkin.material.color.r, VRRig.LocalRig.mainSkin.material.color.g, VRRig.LocalRig.mainSkin.material.color.b, 1f);
+            VRRig.LocalRig.mainSkin.material.color = new Color(VRRig.LocalRig.mainSkin.sharedMaterial.color.r, VRRig.LocalRig.mainSkin.sharedMaterial.color.g, VRRig.LocalRig.mainSkin.sharedMaterial.color.b, 1f);
         }
 
         private static readonly Dictionary<VRRig, List<LineRenderer>> boneESP = new Dictionary<VRRig, List<LineRenderer>>();
@@ -3907,7 +3858,7 @@ namespace Seralyth.Mods
 
             List<VRRig> toRemove = new List<VRRig>();
 
-            foreach (var boness in boneESP.Where(boness => !VRRigCache.ActiveRigs.Contains(boness.Key)))
+            foreach (var boness in boneESP.Where(boness => !VRRigExtensions.ActiveRigs.Contains(boness.Key)))
             {
                 toRemove.Add(boness.Key);
 
@@ -3918,7 +3869,7 @@ namespace Seralyth.Mods
             foreach (VRRig rig in toRemove)
                 boneESP.Remove(rig);
 
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal))
+            foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal))
             {
                 if (!boneESP.TryGetValue(vrrig, out List<LineRenderer> Lines))
                 {
@@ -3998,7 +3949,7 @@ namespace Seralyth.Mods
 
             List<VRRig> toRemove = new List<VRRig>();
 
-            foreach (var boness in boneESP.Where(boness => !VRRigCache.ActiveRigs.Contains(boness.Key)))
+            foreach (var boness in boneESP.Where(boness => !VRRigExtensions.ActiveRigs.Contains(boness.Key)))
             {
                 toRemove.Add(boness.Key);
 
@@ -4009,7 +3960,7 @@ namespace Seralyth.Mods
             foreach (VRRig rig in toRemove)
                 boneESP.Remove(rig);
 
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal))
+            foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal))
             {
                 if (!boneESP.TryGetValue(vrrig, out List<LineRenderer> Lines))
                 {
@@ -4087,7 +4038,7 @@ namespace Seralyth.Mods
 
         public static void HuntBoneESP()
         {
-            if (!PhotonNetwork.InRoom || GorillaGameManager.instance.GameType() != GameModeType.HuntDown)
+            if (!NetworkSystem.Instance.InRoom || GorillaGameManager.instance.GameType() != GameModeType.HuntDown)
                 return;
 
             bool fmt = Buttons.GetIndex("Follow Menu Theme").enabled;
@@ -4099,7 +4050,7 @@ namespace Seralyth.Mods
             GorillaHuntManager hunt = (GorillaHuntManager)GorillaGameManager.instance;
             NetPlayer target = hunt.GetTargetOf(NetworkSystem.Instance.LocalPlayer);
 
-            foreach (var boness in boneESP.Where(boness => !VRRigCache.ActiveRigs.Contains(boness.Key)))
+            foreach (var boness in boneESP.Where(boness => !VRRigExtensions.ActiveRigs.Contains(boness.Key)))
             {
                 toRemove.Add(boness.Key);
 
@@ -4110,7 +4061,7 @@ namespace Seralyth.Mods
             foreach (VRRig rig in toRemove)
                 boneESP.Remove(rig);
 
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal))
+            foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal))
             {
                 if (!boneESP.TryGetValue(vrrig, out List<LineRenderer> Lines))
                 {
@@ -4197,7 +4148,7 @@ namespace Seralyth.Mods
 
         public static void CasualSkeletonESP()
         {
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal))
+            foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal))
             {
                 vrrig.skeleton.renderer.enabled = true;
                 vrrig.skeleton.renderer.material.shader = Shader.Find("GUI/Text Shader");
@@ -4210,7 +4161,7 @@ namespace Seralyth.Mods
         public static void InfectionSkeletonESP()
         {
             bool isInfectedPlayers = false;
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 if (vrrig.IsTagged())
                 {
@@ -4222,7 +4173,7 @@ namespace Seralyth.Mods
             {
                 if (!VRRig.LocalRig.IsTagged())
                 {
-                    foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+                    foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
                     {
                         if (vrrig.IsTagged() && !vrrig.isLocal)
                         {
@@ -4236,30 +4187,30 @@ namespace Seralyth.Mods
                         {
                             vrrig.skeleton.renderer.enabled = false;
                             vrrig.skeleton.renderer.material.shader = Shader.Find("GorillaTag/UberShader");
-                            if (vrrig.skeleton.renderer.material.name.Contains("gorilla_body"))
+                            if (vrrig.skeleton.renderer.sharedMaterial.name.Contains("gorilla_body"))
                                 vrrig.skeleton.renderer.material.color = vrrig.playerColor;
                         }
                     }
                 }
                 else
                 {
-                    foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.IsTagged() && !vrrig.isLocal))
+                    foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.IsTagged() && !vrrig.isLocal))
                     {
                         vrrig.skeleton.renderer.enabled = true;
                         vrrig.skeleton.renderer.material.shader = Shader.Find("GUI/Text Shader");
                         vrrig.skeleton.renderer.material.color = vrrig.playerColor;
                         if (Buttons.GetIndex("Follow Menu Theme").enabled) { vrrig.skeleton.renderer.material.color = backgroundColor.GetCurrentColor(); }
-                        if (Buttons.GetIndex("Transparent Theme").enabled) { vrrig.skeleton.renderer.material.color = new Color(vrrig.skeleton.renderer.material.color.r, vrrig.skeleton.renderer.material.color.g, vrrig.skeleton.renderer.material.color.b, 0.5f); }
+                        if (Buttons.GetIndex("Transparent Theme").enabled) { vrrig.skeleton.renderer.material.color = new Color(vrrig.skeleton.renderer.sharedMaterial.color.r, vrrig.skeleton.renderer.sharedMaterial.color.g, vrrig.skeleton.renderer.sharedMaterial.color.b, 0.5f); }
                     }
                 }
             }
             else
             {
-                foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal))
+                foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal))
                 {
                     vrrig.skeleton.renderer.enabled = true;
                     vrrig.skeleton.renderer.material.shader = Shader.Find("GUI/Text Shader");
-                    if (vrrig.skeleton.renderer.material.name.Contains("gorilla_body"))
+                    if (vrrig.skeleton.renderer.sharedMaterial.name.Contains("gorilla_body"))
                         vrrig.skeleton.renderer.material.color = vrrig.playerColor;
                 }
             }
@@ -4267,7 +4218,7 @@ namespace Seralyth.Mods
 
         public static void HuntSkeletonESP()
         {
-            if (!PhotonNetwork.InRoom || GorillaGameManager.instance.GameType() != GameModeType.HuntDown)
+            if (!NetworkSystem.Instance.InRoom || GorillaGameManager.instance.GameType() != GameModeType.HuntDown)
                 return;
 
             GorillaHuntManager sillyComputer = (GorillaHuntManager)GorillaGameManager.instance;
@@ -4281,7 +4232,7 @@ namespace Seralyth.Mods
                     vrrig.skeleton.renderer.material.shader = Shader.Find("GUI/Text Shader");
                     vrrig.skeleton.renderer.material.color = vrrig.playerColor;
                     if (Buttons.GetIndex("Follow Menu Theme").enabled) { vrrig.skeleton.renderer.material.color = backgroundColor.GetCurrentColor(); }
-                    if (Buttons.GetIndex("Transparent Theme").enabled) { vrrig.skeleton.renderer.material.color = new Color(vrrig.skeleton.renderer.material.color.r, vrrig.skeleton.renderer.material.color.g, vrrig.skeleton.renderer.material.color.b, 0.5f); }
+                    if (Buttons.GetIndex("Transparent Theme").enabled) { vrrig.skeleton.renderer.material.color = new Color(vrrig.skeleton.renderer.sharedMaterial.color.r, vrrig.skeleton.renderer.sharedMaterial.color.g, vrrig.skeleton.renderer.sharedMaterial.color.b, 0.5f); }
                 }
                 else
                 {
@@ -4290,13 +4241,13 @@ namespace Seralyth.Mods
                         vrrig.skeleton.renderer.enabled = true;
                         vrrig.skeleton.renderer.material.shader = Shader.Find("GUI/Text Shader");
                         vrrig.skeleton.renderer.material.color = Color.red;
-                        if (Buttons.GetIndex("Transparent Theme").enabled) { vrrig.skeleton.renderer.material.color = new Color(vrrig.skeleton.renderer.material.color.r, vrrig.skeleton.renderer.material.color.g, vrrig.skeleton.renderer.material.color.b, 0.5f); }
+                        if (Buttons.GetIndex("Transparent Theme").enabled) { vrrig.skeleton.renderer.material.color = new Color(vrrig.skeleton.renderer.sharedMaterial.color.r, vrrig.skeleton.renderer.sharedMaterial.color.g, vrrig.skeleton.renderer.sharedMaterial.color.b, 0.5f); }
                     }
                     else
                     {
                         vrrig.skeleton.renderer.enabled = false;
                         vrrig.skeleton.renderer.material.shader = Shader.Find("GorillaTag/UberShader");
-                        if (vrrig.skeleton.renderer.material.name.Contains("gorilla_body"))
+                        if (vrrig.skeleton.renderer.sharedMaterial.name.Contains("gorilla_body"))
                             vrrig.skeleton.renderer.material.color = vrrig.playerColor;
                     }
                 }
@@ -4305,11 +4256,11 @@ namespace Seralyth.Mods
 
         public static void DisableSkeletonESP()
         {
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal))
+            foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal))
             {
                 vrrig.skeleton.renderer.enabled = false;
                 vrrig.skeleton.renderer.material.shader = Shader.Find("GorillaTag/UberShader");
-                if (vrrig.skeleton.renderer.material.name.Contains("gorilla_body"))
+                if (vrrig.skeleton.renderer.sharedMaterial.name.Contains("gorilla_body"))
                     vrrig.skeleton.renderer.material.color = vrrig.playerColor;
             }
         }
@@ -4319,7 +4270,7 @@ namespace Seralyth.Mods
         {
             List<VRRig> toRemove = new List<VRRig>();
 
-            foreach (var lines in wireframes.Where(lines => !VRRigCache.ActiveRigs.Contains(lines.Key)))
+            foreach (var lines in wireframes.Where(lines => !VRRigExtensions.ActiveRigs.Contains(lines.Key)))
             {
                 toRemove.Add(lines.Key);
                 Object.Destroy(lines.Value);
@@ -4332,7 +4283,7 @@ namespace Seralyth.Mods
             bool hoc = Buttons.GetIndex("Hidden on Camera").enabled;
             bool tt = Buttons.GetIndex("Transparent Theme").enabled;
 
-            foreach (var rig in VRRigCache.ActiveRigs.Where(rig => !rig.isLocal))
+            foreach (var rig in VRRigExtensions.ActiveRigs.Where(rig => !rig.isLocal))
             {
                 if (!wireframes.TryGetValue(rig, out SkinnedWireframeRenderer wireframe))
                 {
@@ -4371,7 +4322,7 @@ namespace Seralyth.Mods
                 else
                 {
                     rig.mainSkin.material.shader = Shader.Find("GorillaTag/UberShader");
-                    if (rig.mainSkin.material.name.Contains("gorilla_body"))
+                    if (rig.mainSkin.sharedMaterial.name.Contains("gorilla_body"))
                         rig.mainSkin.material.color = rig.playerColor;
                 }
             }
@@ -4381,7 +4332,7 @@ namespace Seralyth.Mods
         {
             List<VRRig> toRemove = new List<VRRig>();
 
-            foreach (var lines in wireframes.Where(lines => !VRRigCache.ActiveRigs.Contains(lines.Key)))
+            foreach (var lines in wireframes.Where(lines => !VRRigExtensions.ActiveRigs.Contains(lines.Key)))
             {
                 toRemove.Add(lines.Key);
                 Object.Destroy(lines.Value);
@@ -4395,7 +4346,7 @@ namespace Seralyth.Mods
             bool tt = Buttons.GetIndex("Transparent Theme").enabled;
             bool selfTagged = VRRig.LocalRig.IsTagged();
 
-            foreach (var rig in VRRigCache.ActiveRigs.Where(rig => !rig.isLocal))
+            foreach (var rig in VRRigExtensions.ActiveRigs.Where(rig => !rig.isLocal))
             {
                 if (!wireframes.TryGetValue(rig, out SkinnedWireframeRenderer wireframe))
                 {
@@ -4436,7 +4387,7 @@ namespace Seralyth.Mods
                 else
                 {
                     rig.mainSkin.material.shader = Shader.Find("GorillaTag/UberShader");
-                    if (rig.mainSkin.material.name.Contains("gorilla_body"))
+                    if (rig.mainSkin.sharedMaterial.name.Contains("gorilla_body"))
                         rig.mainSkin.material.color = rig.playerColor;
                 }
             }
@@ -4444,12 +4395,12 @@ namespace Seralyth.Mods
 
         public static void HuntWireframeESP()
         {
-            if (!PhotonNetwork.InRoom || GorillaGameManager.instance.GameType() != GameModeType.HuntDown)
+            if (!NetworkSystem.Instance.InRoom || GorillaGameManager.instance.GameType() != GameModeType.HuntDown)
                 return;
 
             List<VRRig> toRemove = new List<VRRig>();
 
-            foreach (var lines in wireframes.Where(lines => !VRRigCache.ActiveRigs.Contains(lines.Key)))
+            foreach (var lines in wireframes.Where(lines => !VRRigExtensions.ActiveRigs.Contains(lines.Key)))
             {
                 toRemove.Add(lines.Key);
                 Object.Destroy(lines.Value);
@@ -4465,7 +4416,7 @@ namespace Seralyth.Mods
             GorillaHuntManager hunt = (GorillaHuntManager)GorillaGameManager.instance;
             NetPlayer target = hunt.GetTargetOf(NetworkSystem.Instance.LocalPlayer);
 
-            foreach (var rig in VRRigCache.ActiveRigs.Where(rig => !rig.isLocal))
+            foreach (var rig in VRRigExtensions.ActiveRigs.Where(rig => !rig.isLocal))
             {
                 if (!wireframes.TryGetValue(rig, out SkinnedWireframeRenderer wireframe))
                 {
@@ -4473,7 +4424,7 @@ namespace Seralyth.Mods
                     wireframes.Add(rig, wireframe);
                 }
 
-                NetPlayer owner = GetPlayerFromVRRig(rig);
+                NetPlayer owner = rig.GetPlayer();
                 NetPlayer theirTarget = hunt.GetTargetOf(owner);
 
                 Color color = owner == target ? rig.GetColor() : theirTarget == NetworkSystem.Instance.LocalPlayer ? Color.red : Color.clear;
@@ -4508,7 +4459,7 @@ namespace Seralyth.Mods
                 else
                 {
                     rig.mainSkin.material.shader = Shader.Find("GorillaTag/UberShader");
-                    if (rig.mainSkin.material.name.Contains("gorilla_body"))
+                    if (rig.mainSkin.sharedMaterial.name.Contains("gorilla_body"))
                         rig.mainSkin.material.color = rig.playerColor;
                 }
             }
@@ -4518,7 +4469,7 @@ namespace Seralyth.Mods
         {
             foreach (KeyValuePair<VRRig, SkinnedWireframeRenderer> pred in wireframes)
             {
-                pred.Key.mainSkin.material.shader = Shader.Find("GorillaTag/UberShader");
+                pred.Key.mainSkin.sharedMaterial.shader = Shader.Find("GorillaTag/UberShader");
                 Object.Destroy(pred.Value);
             }
 
@@ -4534,7 +4485,7 @@ namespace Seralyth.Mods
             public GameObject wireframeObj;
             public Color Color
             {
-                get => meshRenderer.material.color;
+                get => meshRenderer.sharedMaterial.color;
                 set => meshRenderer.material.color = value;
             }
 
@@ -4617,7 +4568,7 @@ namespace Seralyth.Mods
             }
         }
 
-        private static readonly List<VRRig> convertedRigs = new List<VRRig>();
+        public static readonly List<VRRig> convertedRigs = new List<VRRig>();
         public static void FixRigMaterialESPColors(VRRig rig)
         {
             if (!convertedRigs.Contains(rig))
@@ -4635,7 +4586,7 @@ namespace Seralyth.Mods
 
         public static void Chams()
         {
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal && vrrig.colorInitialized && vrrig.initializedCosmetics && vrrig.mainSkin.material.shader.name != "Custom/UberChams"))
+            foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal && vrrig.colorInitialized && vrrig.initializedCosmetics && vrrig.mainSkin.material.shader.name != "Custom/UberChams"))
             {
                 if (!uberChams)
                     uberChams = LoadAsset<Shader>("UberChams");
@@ -4677,20 +4628,20 @@ namespace Seralyth.Mods
                 SkinnedMeshRenderer bodyRenderer = vrrig.mainSkin;
                 if (!originalMaterials.ContainsKey(bodyRenderer))
                 {
-                    Material[] originals = new Material[bodyRenderer.materials.Length];
-                    for (int i = 0; i < bodyRenderer.materials.Length; i++)
+                    Material[] originals = new Material[bodyRenderer.sharedMaterials.Length];
+                    for (int i = 0; i < bodyRenderer.sharedMaterials.Length; i++)
                         originals[i] = new Material(bodyRenderer.materials[i]);
                     originalMaterials[bodyRenderer] = originals;
                 }
 
-                Material[] materials = bodyRenderer.materials;
+                Material[] materials = bodyRenderer.sharedMaterials;
                 for (int i = 0; i < materials.Length; i++)
                     updateShader(materials[i], i == 0 ? vrrig.materialsToChangeTo[vrrig.setMatIndex] : originalMaterials[bodyRenderer][i], materials[i].color);
 
                 Renderer faceRenderer = vrrig.myMouthFlap.targetFaceRenderer;
                 if (!originalMaterials.ContainsKey(faceRenderer))
                     originalMaterials[faceRenderer] = new[] { new Material(faceRenderer.material) };
-                updateShader(faceRenderer.material, originalMaterials[faceRenderer][0], Color.white, true);
+                updateShader(faceRenderer.sharedMaterial, originalMaterials[faceRenderer][0], Color.white, true);
 
                 if (Buttons.GetIndex("Show Cosmetics").enabled)
                 {
@@ -4701,12 +4652,12 @@ namespace Seralyth.Mods
                         {
                             if (!originalMaterials.ContainsKey(renderer))
                             {
-                                Material[] originals = new Material[renderer.materials.Length];
-                                for (int i = 0; i < renderer.materials.Length; i++)
-                                    originals[i] = new Material(renderer.materials[i]);
+                                Material[] originals = new Material[renderer.sharedMaterials.Length];
+                                for (int i = 0; i < renderer.sharedMaterials.Length; i++)
+                                    originals[i] = new Material(renderer.sharedMaterials[i]);
                                 originalMaterials[renderer] = originals;
                             }
-                            updateShader(renderer.material, originalMaterials[renderer][0], renderer.material.color);
+                            updateShader(renderer.sharedMaterial, originalMaterials[renderer][0], renderer.sharedMaterial.color);
                         }
                     }
                 }
@@ -4715,7 +4666,7 @@ namespace Seralyth.Mods
 
         public static void DisableShaderChams()
         {
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 if (!vrrig.isLocal)
                 {
@@ -4757,7 +4708,7 @@ namespace Seralyth.Mods
 
         public static void CasualChams()
         {
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal))
+            foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal))
             {
                 FixRigMaterialESPColors(vrrig);
 
@@ -4771,7 +4722,7 @@ namespace Seralyth.Mods
         public static void InfectionChams()
         {
             bool isInfectedPlayers = false;
-            foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+            foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
             {
                 if (vrrig.IsTagged())
                 {
@@ -4783,7 +4734,7 @@ namespace Seralyth.Mods
             {
                 if (!VRRig.LocalRig.IsTagged())
                 {
-                    foreach (VRRig vrrig in VRRigCache.ActiveRigs)
+                    foreach (VRRig vrrig in VRRigExtensions.ActiveRigs)
                     {
                         if (vrrig.IsTagged() && !vrrig.isLocal)
                         {
@@ -4797,14 +4748,14 @@ namespace Seralyth.Mods
                         else
                         {
                             vrrig.mainSkin.material.shader = Shader.Find("GorillaTag/UberShader");
-                            if (vrrig.mainSkin.material.name.Contains("gorilla_body"))
+                            if (vrrig.mainSkin.sharedMaterial.name.Contains("gorilla_body"))
                                 vrrig.mainSkin.material.color = vrrig.playerColor;
                         }
                     }
                 }
                 else
                 {
-                    foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.IsTagged() && !vrrig.isLocal))
+                    foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.IsTagged() && !vrrig.isLocal))
                     {
                         FixRigMaterialESPColors(vrrig);
 
@@ -4817,12 +4768,12 @@ namespace Seralyth.Mods
             }
             else
             {
-                foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal))
+                foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal))
                 {
                     FixRigMaterialESPColors(vrrig);
 
                     vrrig.mainSkin.material.shader = Shader.Find("GUI/Text Shader");
-                    if (vrrig.mainSkin.material.name.Contains("gorilla_body"))
+                    if (vrrig.mainSkin.sharedMaterial.name.Contains("gorilla_body"))
                         vrrig.mainSkin.material.color = vrrig.playerColor;
                 }
             }
@@ -4830,7 +4781,7 @@ namespace Seralyth.Mods
 
         public static void HuntChams()
         {
-            if (!PhotonNetwork.InRoom || GorillaGameManager.instance.GameType() != GameModeType.HuntDown)
+            if (!NetworkSystem.Instance.InRoom || GorillaGameManager.instance.GameType() != GameModeType.HuntDown)
                 return;
 
             GorillaHuntManager sillyComputer = (GorillaHuntManager)GorillaGameManager.instance;
@@ -4858,7 +4809,7 @@ namespace Seralyth.Mods
                     else
                     {
                         vrrig.mainSkin.material.shader = Shader.Find("GorillaTag/UberShader");
-                        if (vrrig.mainSkin.material.name.Contains("gorilla_body"))
+                        if (vrrig.mainSkin.sharedMaterial.name.Contains("gorilla_body"))
                             vrrig.mainSkin.material.color = vrrig.playerColor;
                     }
                 }
@@ -4867,11 +4818,11 @@ namespace Seralyth.Mods
 
         public static void DisableChams()
         {
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal))
+            foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal))
             {
-                foreach (Material mat in vrrig.mainSkin.materials)
+                foreach (Material mat in vrrig.mainSkin.sharedMaterials)
                     mat.shader = Shader.Find("GorillaTag/UberShader");
-                if (vrrig.mainSkin.material.name.Contains("gorilla_body"))
+                if (vrrig.mainSkin.sharedMaterial.name.Contains("gorilla_body"))
                     vrrig.mainSkin.material.color = vrrig.playerColor;
             }
         }
@@ -4885,7 +4836,7 @@ namespace Seralyth.Mods
 
             List<VRRig> toRemove = new List<VRRig>();
 
-            foreach (var box in boxESP.Where(box => !VRRigCache.ActiveRigs.Contains(box.Key)))
+            foreach (var box in boxESP.Where(box => !VRRigExtensions.ActiveRigs.Contains(box.Key)))
             {
                 toRemove.Add(box.Key);
                 Object.Destroy(box.Value);
@@ -4894,7 +4845,7 @@ namespace Seralyth.Mods
             foreach (VRRig rig in toRemove)
                 boxESP.Remove(rig);
 
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal))
+            foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal))
             {
                 if (!boxESP.TryGetValue(vrrig, out GameObject box))
                 {
@@ -4931,7 +4882,7 @@ namespace Seralyth.Mods
 
             List<VRRig> toRemove = new List<VRRig>();
 
-            foreach (var box in boxESP.Where(box => !VRRigCache.ActiveRigs.Contains(box.Key)))
+            foreach (var box in boxESP.Where(box => !VRRigExtensions.ActiveRigs.Contains(box.Key)))
             {
                 toRemove.Add(box.Key);
                 Object.Destroy(box.Value);
@@ -4940,7 +4891,7 @@ namespace Seralyth.Mods
             foreach (VRRig rig in toRemove)
                 boxESP.Remove(rig);
 
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal))
+            foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal))
             {
                 if (!boxESP.TryGetValue(vrrig, out GameObject box))
                 {
@@ -4973,7 +4924,7 @@ namespace Seralyth.Mods
 
         public static void HuntBoxESP()
         {
-            if (!PhotonNetwork.InRoom || GorillaGameManager.instance.GameType() != GameModeType.HuntDown)
+            if (!NetworkSystem.Instance.InRoom || GorillaGameManager.instance.GameType() != GameModeType.HuntDown)
                 return;
 
             bool fmt = Buttons.GetIndex("Follow Menu Theme").enabled;
@@ -4984,7 +4935,7 @@ namespace Seralyth.Mods
             GorillaHuntManager hunt = (GorillaHuntManager)GorillaGameManager.instance;
             NetPlayer target = hunt.GetTargetOf(NetworkSystem.Instance.LocalPlayer);
 
-            foreach (var box in boxESP.Where(box => !VRRigCache.ActiveRigs.Contains(box.Key)))
+            foreach (var box in boxESP.Where(box => !VRRigExtensions.ActiveRigs.Contains(box.Key)))
             {
                 toRemove.Add(box.Key);
                 Object.Destroy(box.Value);
@@ -4993,7 +4944,7 @@ namespace Seralyth.Mods
             foreach (VRRig rig in toRemove)
                 boxESP.Remove(rig);
 
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal))
+            foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal))
             {
                 if (!boxESP.TryGetValue(vrrig, out GameObject box))
                 {
@@ -5044,7 +4995,7 @@ namespace Seralyth.Mods
 
             List<VRRig> toRemove = new List<VRRig>();
 
-            foreach (var box in hollowBoxESP.Where(box => !VRRigCache.ActiveRigs.Contains(box.Key)))
+            foreach (var box in hollowBoxESP.Where(box => !VRRigExtensions.ActiveRigs.Contains(box.Key)))
             {
                 toRemove.Add(box.Key);
                 Object.Destroy(box.Value);
@@ -5053,7 +5004,7 @@ namespace Seralyth.Mods
             foreach (VRRig rig in toRemove)
                 hollowBoxESP.Remove(rig);
 
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal))
+            foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal))
             {
                 if (!hollowBoxESP.TryGetValue(vrrig, out GameObject box))
                 {
@@ -5126,7 +5077,7 @@ namespace Seralyth.Mods
 
             List<VRRig> toRemove = new List<VRRig>();
 
-            foreach (var box in hollowBoxESP.Where(box => !VRRigCache.ActiveRigs.Contains(box.Key)))
+            foreach (var box in hollowBoxESP.Where(box => !VRRigExtensions.ActiveRigs.Contains(box.Key)))
             {
                 toRemove.Add(box.Key);
                 Object.Destroy(box.Value);
@@ -5135,7 +5086,7 @@ namespace Seralyth.Mods
             foreach (VRRig rig in toRemove)
                 hollowBoxESP.Remove(rig);
 
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal))
+            foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal))
             {
                 if (!hollowBoxESP.TryGetValue(vrrig, out GameObject box))
                 {
@@ -5203,7 +5154,7 @@ namespace Seralyth.Mods
 
         public static void HollowHuntBoxESP()
         {
-            if (!PhotonNetwork.InRoom || GorillaGameManager.instance.GameType() != GameModeType.HuntDown)
+            if (!NetworkSystem.Instance.InRoom || GorillaGameManager.instance.GameType() != GameModeType.HuntDown)
                 return;
 
             bool fmt = Buttons.GetIndex("Follow Menu Theme").enabled;
@@ -5215,7 +5166,7 @@ namespace Seralyth.Mods
             GorillaHuntManager hunt = (GorillaHuntManager)GorillaGameManager.instance;
             NetPlayer target = hunt.GetTargetOf(NetworkSystem.Instance.LocalPlayer);
 
-            foreach (var box in hollowBoxESP.Where(box => !VRRigCache.ActiveRigs.Contains(box.Key)))
+            foreach (var box in hollowBoxESP.Where(box => !VRRigExtensions.ActiveRigs.Contains(box.Key)))
             {
                 toRemove.Add(box.Key);
                 Object.Destroy(box.Value);
@@ -5224,7 +5175,7 @@ namespace Seralyth.Mods
             foreach (VRRig rig in toRemove)
                 hollowBoxESP.Remove(rig);
 
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal))
+            foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal))
             {
                 if (!hollowBoxESP.TryGetValue(vrrig, out GameObject box))
                 {
@@ -5304,7 +5255,7 @@ namespace Seralyth.Mods
         {
             List<VRRig> toRemove = new List<VRRig>();
 
-            foreach (var lines in breadcrumbs.Where(lines => !VRRigCache.ActiveRigs.Contains(lines.Key)))
+            foreach (var lines in breadcrumbs.Where(lines => !VRRigExtensions.ActiveRigs.Contains(lines.Key)))
             {
                 toRemove.Add(lines.Key);
                 Object.Destroy(lines.Value);
@@ -5319,7 +5270,7 @@ namespace Seralyth.Mods
             bool thinTracers = Buttons.GetIndex("Thin Tracers").enabled;
             bool shortBreadcrumbs = Buttons.GetIndex("Short Breadcrumbs").enabled;
 
-            foreach (var rig in VRRigCache.ActiveRigs.Where(rig => !rig.isLocal))
+            foreach (var rig in VRRigExtensions.ActiveRigs.Where(rig => !rig.isLocal))
             {
                 if (!breadcrumbs.TryGetValue(rig, out TrailRenderer trail))
                 {
@@ -5361,7 +5312,7 @@ namespace Seralyth.Mods
         {
             List<VRRig> toRemove = new List<VRRig>();
 
-            foreach (var lines in breadcrumbs.Where(lines => !VRRigCache.ActiveRigs.Contains(lines.Key)))
+            foreach (var lines in breadcrumbs.Where(lines => !VRRigExtensions.ActiveRigs.Contains(lines.Key)))
             {
                 toRemove.Add(lines.Key);
                 Object.Destroy(lines.Value);
@@ -5377,7 +5328,7 @@ namespace Seralyth.Mods
             bool shortBreadcrumbs = Buttons.GetIndex("Short Breadcrumbs").enabled;
             bool selfTagged = VRRig.LocalRig.IsTagged();
 
-            foreach (var rig in VRRigCache.ActiveRigs.Where(rig => !rig.isLocal))
+            foreach (var rig in VRRigExtensions.ActiveRigs.Where(rig => !rig.isLocal))
             {
                 if (!breadcrumbs.TryGetValue(rig, out TrailRenderer trail))
                 {
@@ -5419,12 +5370,12 @@ namespace Seralyth.Mods
 
         public static void HuntBreadcrumbs()
         {
-            if (!PhotonNetwork.InRoom || GorillaGameManager.instance.GameType() != GameModeType.HuntDown)
+            if (!NetworkSystem.Instance.InRoom || GorillaGameManager.instance.GameType() != GameModeType.HuntDown)
                 return;
 
             List<VRRig> toRemove = new List<VRRig>();
 
-            foreach (var lines in breadcrumbs.Where(lines => !VRRigCache.ActiveRigs.Contains(lines.Key)))
+            foreach (var lines in breadcrumbs.Where(lines => !VRRigExtensions.ActiveRigs.Contains(lines.Key)))
             {
                 toRemove.Add(lines.Key);
                 Object.Destroy(lines.Value);
@@ -5442,7 +5393,7 @@ namespace Seralyth.Mods
             GorillaHuntManager hunt = (GorillaHuntManager)GorillaGameManager.instance;
             NetPlayer target = hunt.GetTargetOf(NetworkSystem.Instance.LocalPlayer);
 
-            foreach (var rig in VRRigCache.ActiveRigs.Where(rig => !rig.isLocal))
+            foreach (var rig in VRRigExtensions.ActiveRigs.Where(rig => !rig.isLocal))
             {
                 if (!breadcrumbs.TryGetValue(rig, out TrailRenderer trail))
                 {
@@ -5465,7 +5416,7 @@ namespace Seralyth.Mods
                 trail.startWidth = thinTracers ? 0.0075f : 0.025f;
                 trail.endWidth = thinTracers ? 0.0075f : 0.025f;
 
-                NetPlayer owner = GetPlayerFromVRRig(rig);
+                NetPlayer owner = rig.GetPlayer();
                 NetPlayer theirTarget = hunt.GetTargetOf(owner);
 
                 Color color = owner == target ? rig.GetColor() : theirTarget == NetworkSystem.Instance.LocalPlayer ? Color.red : Color.clear;
@@ -5555,24 +5506,28 @@ namespace Seralyth.Mods
 
         public static void AutomaticESP(Action infection, Action hunt, Action other)
         {
-            if (!PhotonNetwork.InRoom) return;
-            switch (GorillaGameManager.instance.GameType())
+            if (!NetworkSystem.Instance.InRoom) return;
+            try
             {
-                case GameModeType.Infection:
-                case GameModeType.InfectionCompetitive:
-                case GameModeType.FreezeTag:
-                case GameModeType.PropHunt:
-                case GameModeType.Ghost:
-                case GameModeType.Ambush:
-                    infection.Invoke();
-                    break;
-                case GameModeType.HuntDown:
-                    hunt.Invoke();
-                    break;
-                default:
-                    other.Invoke();
-                    break;
+                switch (GorillaGameManager.instance.GameType())
+                {
+                    case GameModeType.Infection:
+                    case GameModeType.InfectionCompetitive:
+                    case GameModeType.FreezeTag:
+                    case GameModeType.PropHunt:
+                    case GameModeType.Ghost:
+                    case GameModeType.Ambush:
+                        infection.Invoke();
+                        break;
+                    case GameModeType.HuntDown:
+                        hunt.Invoke();
+                        break;
+                    default:
+                        other.Invoke();
+                        break;
+                }
             }
+            catch { }
         }
 
         // Tracers
@@ -5590,7 +5545,7 @@ namespace Seralyth.Mods
 
             Color menuColor = backgroundColor.GetCurrentColor();
 
-            foreach (VRRig playerRig in VRRigCache.ActiveRigs)
+            foreach (VRRig playerRig in VRRigExtensions.ActiveRigs)
             {
                 if (playerRig.isLocal)
                     continue;
@@ -5630,7 +5585,7 @@ namespace Seralyth.Mods
 
             float distance = float.MaxValue;
             VRRig playerRig = VRRig.LocalRig;
-            foreach (var rig in VRRigCache.ActiveRigs.Where(rig => distance > Vector3.Distance(rig.transform.position, VRRig.LocalRig.transform.position) && !rig.isLocal))
+            foreach (var rig in VRRigExtensions.ActiveRigs.Where(rig => distance > Vector3.Distance(rig.transform.position, VRRig.LocalRig.transform.position) && !rig.isLocal))
             {
                 distance = Vector3.Distance(rig.transform.position, VRRig.LocalRig.transform.position);
                 playerRig = rig;
@@ -5671,7 +5626,7 @@ namespace Seralyth.Mods
             bool LocalTagged = VRRig.LocalRig.IsTagged();
             bool NoInfected = InfectedList().Count == 0;
 
-            foreach (VRRig playerRig in VRRigCache.ActiveRigs)
+            foreach (VRRig playerRig in VRRigExtensions.ActiveRigs)
             {
                 if (playerRig.isLocal)
                     continue;
@@ -5729,7 +5684,7 @@ namespace Seralyth.Mods
 
             NetPlayer currentTarget = sillyComputer.GetTargetOf(PhotonNetwork.LocalPlayer);
 
-            foreach (var playerRig in VRRigCache.ActiveRigs.Where(playerRig => !playerRig.isLocal))
+            foreach (var playerRig in VRRigExtensions.ActiveRigs.Where(playerRig => !playerRig.isLocal))
             {
                 if (GetPlayerFromVRRig(playerRig) == currentTarget)
                 {
@@ -5782,7 +5737,7 @@ namespace Seralyth.Mods
 
             Color menuColor = backgroundColor.GetCurrentColor();
 
-            foreach (VRRig playerRig in VRRigCache.ActiveRigs)
+            foreach (VRRig playerRig in VRRigExtensions.ActiveRigs)
             {
                 if (playerRig.isLocal)
                     continue;
@@ -5825,7 +5780,7 @@ namespace Seralyth.Mods
 
             Color menuColor = backgroundColor.GetCurrentColor();
 
-            foreach (VRRig playerRig in VRRigCache.ActiveRigs)
+            foreach (VRRig playerRig in VRRigExtensions.ActiveRigs)
             {
                 if (playerRig.isLocal)
                     continue;
@@ -5890,7 +5845,7 @@ namespace Seralyth.Mods
 
             NetPlayer currentTarget = sillyComputer.GetTargetOf(PhotonNetwork.LocalPlayer);
 
-            foreach (var playerRig in VRRigCache.ActiveRigs.Where(playerRig => !playerRig.isLocal))
+            foreach (var playerRig in VRRigExtensions.ActiveRigs.Where(playerRig => !playerRig.isLocal))
             {
                 if (GetPlayerFromVRRig(playerRig) == currentTarget)
                 {
@@ -5949,7 +5904,7 @@ namespace Seralyth.Mods
 
             Color menuColor = backgroundColor.GetCurrentColor();
 
-            foreach (VRRig playerRig in VRRigCache.ActiveRigs)
+            foreach (VRRig playerRig in VRRigExtensions.ActiveRigs)
             {
                 if (playerRig.isLocal) // Skip local player
                     continue;
@@ -6001,7 +5956,7 @@ namespace Seralyth.Mods
 
             Color menuColor = backgroundColor.GetCurrentColor();
 
-            foreach (VRRig playerRig in VRRigCache.ActiveRigs)
+            foreach (VRRig playerRig in VRRigExtensions.ActiveRigs)
             {
                 if (playerRig.isLocal) //skip local player
                     continue;
@@ -6082,7 +6037,7 @@ namespace Seralyth.Mods
 
             // Color bgColor = backgroundColor.GetCurrentColor(); //dont need to call this function twice, just use a variable
 
-            foreach (var playerRig in VRRigCache.ActiveRigs.Where(playerRig => !playerRig.isLocal))
+            foreach (var playerRig in VRRigExtensions.ActiveRigs.Where(playerRig => !playerRig.isLocal))
             {
                 if (GetPlayerFromVRRig(playerRig) == currentTarget) // Use ID for quick comparison
                 {
@@ -6200,7 +6155,7 @@ namespace Seralyth.Mods
                 backgroundObject.transform.localScale = new Vector3(MeshRender.bounds.size.x + 0.2f, 0.2f, 0.01f);
                 backgroundRender.material.shader = Shader.Find("GUI/Text Shader");
                 backgroundRender.material.color = Color.white;
-                MeshRender.material.renderQueue = backgroundRender.material.renderQueue + 2;
+                MeshRender.material.renderQueue = backgroundRender.sharedMaterial.renderQueue + 2;
 
                 newMesh.outlineWidth = 0.2f;
                 newMesh.outlineColor = Color.black;

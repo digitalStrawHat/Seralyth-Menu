@@ -20,23 +20,13 @@
  */
 
 using HarmonyLib;
-using System.Collections.Generic;
-using System.Linq;
-using System.Reflection;
 
 namespace Seralyth.Patches.Menu
 {
-    // FriendCard.Populate now has two overloads, Populate(Friend) and Populate(Friend, bool), so naming the method alone
-    // made Harmony fail with "Ambiguous match" and this patch never applied. Both are patched; the postfix is safe to run
-    // twice if one calls the other.
-    [HarmonyPatch]
+    [HarmonyPatch(typeof(FriendCard), nameof(FriendCard.Populate), new[] { typeof(FriendBackendController.Friend), typeof(bool) })]
     public class PopulatePatch
     {
         public static bool enabled;
-
-        private static IEnumerable<MethodBase> TargetMethods() =>
-            typeof(FriendCard).GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
-                .Where(method => method.Name == nameof(FriendCard.Populate));
 
         public static void Postfix(FriendCard __instance, FriendBackendController.Friend friend)
         {

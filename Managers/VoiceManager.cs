@@ -23,9 +23,9 @@
 // For anyone else snooping in this class hoping to use it, you need to make sure that your recorder source type is a Factory and that the Factory is a new instance of this class.
 // You may use VoiceManager.Get()
 using Photon.Voice;
+using Seralyth.Mods;
 using System;
 using System.Collections.Generic;
-using System.Threading.Tasks;
 using UnityEngine;
 
 namespace Seralyth.Managers
@@ -35,9 +35,9 @@ namespace Seralyth.Managers
         private int samplingRate = 48000;
         private int outputRate = 48000;
         private float gain = 1f;
-        private float clipGain = 1f;
+        private float clipVolume = 1f;
         private float pitch = 1f;
-        private float clipPitch = 1f;
+        private float clipSpeed = 1f;
 
         private readonly int loopLength;
         private string currentDevice;
@@ -62,9 +62,10 @@ namespace Seralyth.Managers
             private float _samplePosition;
             public float Step { get; set; }
             public bool MuteMicrophone { get; set; }
-            public float Gain { get; set; } = 1f;
-            public float Pitch { get; set; } = 1f;
-            public bool IsPaused { get; private set; }
+            public float Volume { get; set; } = 1f;
+            public float Speed { get; set; } = 1f;
+            public bool IsPaused { get; set; }
+            public bool Looping { get; set; }
             public float Length => (Samples != null && Channels > 0)
                 ? (float)(Samples.Length / Channels) / Instance.OutputRate
                 : 0f;
@@ -167,10 +168,10 @@ namespace Seralyth.Managers
         /// <summary>
         /// Gets or sets the default AudioClip gain multiplier for the Instance.
         /// </summary>
-        public float ClipGain
+        public float ClipVolume
         {
-            get { return clipGain; }
-            set { clipGain = Mathf.Max(0f, value); }
+            get { return clipVolume; }
+            set { clipVolume = Mathf.Max(0f, value); }
         }
 
         /// <summary>
@@ -183,12 +184,12 @@ namespace Seralyth.Managers
         }
 
         /// <summary>
-        /// Gets or sets the default clip pitch. Lowest possible value can be 0.1f.
+        /// Gets or sets the default clip speed. Lowest possible value can be 0.1f.
         /// </summary>
-        public float ClipPitch
+        public float ClipSpeed
         {
-            get => clipPitch;
-            set => clipPitch = Mathf.Max(0.1f, value);
+            get => clipSpeed;
+            set => clipSpeed = Mathf.Max(0.1f, value);
         }
 
         /// <summary>
@@ -214,13 +215,7 @@ namespace Seralyth.Managers
         /// <param name="device">The microphone device to be used in recording.</param>
         public static VoiceManager Get(int loopLength = 1, string device = null)
         {
-            if (Instance == null)
-                return Instance = new VoiceManager(loopLength, device);
-
-            if (!string.IsNullOrEmpty(device) && Instance.currentDevice != device)
-                Instance.SwitchMicrophone(device);
-
-            return Instance;
+            return Instance ??= new VoiceManager(loopLength, device);
         }
 
         /// <summary>
@@ -239,7 +234,7 @@ namespace Seralyth.Managers
             }
 
             if (string.IsNullOrEmpty(device))
-                currentDevice = null;
+                currentDevice = Microphone.devices[0];
             else
             {
                 bool found = false;
@@ -265,42 +260,27 @@ namespace Seralyth.Managers
             if (Microphone.IsRecording(currentDevice))
                 Microphone.End(currentDevice);
 
-            // Some microphones don't support 48kHz, and Unity can silently record nothing when asked for an
-            // unsupported rate, so clamp to what the device reports (0/0 means any rate is supported)
-            int recordingRate = samplingRate;
-            Microphone.GetDeviceCaps(currentDevice, out int minFrequency, out int maxFrequency);
-            if (maxFrequency > 0)
-                recordingRate = Mathf.Clamp(recordingRate, minFrequency, maxFrequency);
-
-            microphoneClip = Microphone.Start(currentDevice, true, loopLength, recordingRate);
+            microphoneClip = Microphone.Start(currentDevice, true, loopLength, samplingRate);
 
             if (microphoneClip == null)
             {
-                error = $"Failed to start microphone '{currentDevice ?? "default"}'";
+                error = $"Failed to start microphone '{currentDevice}'";
                 LogManager.LogError(error);
                 return false;
             }
 
-            LogManager.Log($"Recording microphone '{currentDevice ?? "default"}' at {microphoneClip.frequency}Hz (device supports {minFrequency}-{maxFrequency}Hz). Available devices: {string.Join(", ", Microphone.devices)}");
-
             lastSamplePosition = 0;
             step = (samplingRate / (float)OutputRate);
             resamplePointer = 0f;
-            silentReadTime = 0f;
-            reportedSilence = false;
             return true;
         }
-
-        private float silentReadTime;
-        private bool reportedSilence;
-        private float lastRecoveryAttempt = -10f;
 
         /// <summary>
         /// Stops the microphone recording.
         /// </summary>
         public bool StopRecording()
         {
-            if (microphoneClip != null && Microphone.IsRecording(currentDevice))
+            if (!string.IsNullOrEmpty(currentDevice) && Microphone.IsRecording(currentDevice))
                 Microphone.End(currentDevice);
 
             microphoneClip = null;
@@ -324,46 +304,54 @@ namespace Seralyth.Managers
         /// <summary>
         /// Pushes an AudioClip into the output stream.
         /// </summary>
-        public Guid AudioClip(AudioClip clip, bool disableMicrophone = false)
+        public Clip AudioClip(AudioClip audioClip, bool disableMicrophone = false)
         {
-            if (clip == null)
-                return Guid.Empty;
+            if (audioClip == null)
+                return null;
 
             Guid id = Guid.NewGuid();
-            int channels = Mathf.Max(1, clip.channels);
-            int frequency = clip.frequency; // Unity APIs can only be used on the main thread, so read this before Task.Run
-            int targetRate = OutputRate;
-            float[] raw = new float[clip.samples * channels];
-            clip.GetData(raw, 0);
-            Task.Run(() =>
+            int channels = Mathf.Max(1, audioClip.channels);
+            float[] raw = new float[audioClip.samples * channels];
+            audioClip.GetData(raw, 0);
+
+            try
             {
-                try
+                if (audioClip.frequency != OutputRate)
+                    raw = Resample(raw, audioClip.frequency, OutputRate, channels);
+
+                Clip clipState = new Clip
                 {
-                    if (frequency != targetRate)
-                        raw = Resample(raw, frequency, targetRate, channels);
+                    Id = id,
+                    Source = audioClip,
+                    Samples = raw,
+                    Channels = channels,
+                    Step = 1f,
+                    MuteMicrophone = disableMicrophone,
+                    Volume = clipVolume,
+                    Speed = clipSpeed,
+                    Looping = Sound.LoopAudio
+                };
 
-                    var clipState = new Clip
-                    {
-                        Id = id,
-                        Source = clip,
-                        Samples = raw,
-                        Channels = channels,
-                        Step = 1f,
-                        MuteMicrophone = disableMicrophone,
-                        Gain = clipGain,
-                        Pitch = clipPitch
-                    };
+                lock (audioClipsLock)
+                    audioClips.Add(clipState);
 
-                    lock (audioClipsLock)
-                        audioClips.Add(clipState);
-                }
-                catch (Exception e)
-                {
-                    LogManager.LogError($"Failed to add audio clip: {e}");
-                }
-            });
+                return clipState;
+            }
+            catch (Exception e)
+            {
+                LogManager.LogError($"Failed to insert audio clip: {e}");
+                return null;
+            }
+        }
 
-            return id;
+        public Clip GetAudioClip(Guid id)
+        {
+            lock (audioClipsLock)
+            {
+                int index = audioClips.FindIndex(c => c.Id == id);
+                if (index == -1) return null;
+                return audioClips[index];
+            }
         }
 
         /// <summary>
@@ -412,16 +400,11 @@ namespace Seralyth.Managers
         /// <summary>
         /// Stops the specified AudioClip from playing.
         /// </summary>
-        public bool StopAudioClip(Guid id)
+        public bool StopAudioClip(Clip clip)
         {
+            if (clip == null) return false;
             lock (audioClipsLock)
-            {
-                int index = audioClips.FindIndex(c => c.Id == id);
-                if (index == -1) return false;
-
-                audioClips.RemoveAt(index);
-                return true;
-            }
+                return audioClips.Remove(clip);
         }
 
         /// <summary>
@@ -442,125 +425,91 @@ namespace Seralyth.Managers
             if (buffer == null || buffer.Length == 0)
                 return false;
 
-            if (microphoneClip == null)
-                return false;
-
-            // If something else stopped or restarted this device, our clip no longer receives audio.
-            // Sounds would still play (they're mixed in separately) but the voice would be silent.
-            if (!Microphone.IsRecording(currentDevice))
+            if (microphoneClip != null && !string.IsNullOrEmpty(currentDevice))
             {
-                if (Time.realtimeSinceStartup - lastRecoveryAttempt > 5f)
-                {
-                    lastRecoveryAttempt = Time.realtimeSinceStartup;
-                    LogManager.LogWarning($"Microphone '{currentDevice ?? "default"}' stopped recording, restarting it");
-                    StartRecording(currentDevice);
-                }
+                int outFrames = buffer.Length / Channels;
+                int micChannels = Mathf.Max(1, microphoneClip.channels);
+                int micFrames = microphoneClip.samples;
+                int micSampleCount = micFrames * micChannels;
 
-                if (microphoneClip == null)
+                if (rawMicrophoneData == null || rawMicrophoneData.Length != micSampleCount)
+                    rawMicrophoneData = new float[micSampleCount];
+
+                if (microphoneBuffer == null || microphoneBuffer.Length != buffer.Length)
+                    microphoneBuffer = new float[buffer.Length];
+
+                int curFrame = Microphone.GetPosition(currentDevice);
+                int lastFrame = lastSamplePosition;
+
+                int available = curFrame < lastFrame
+                    ? (micFrames - lastFrame) + curFrame
+                    : (curFrame - lastFrame);
+
+                float micHz = microphoneClip.frequency;
+                float sourceStep = (micHz / (float)outputRate) * pitch;
+
+                int needed = Mathf.CeilToInt(outFrames * sourceStep) + 2;
+                if (available < needed)
                     return false;
-            }
 
-            int outFrames = buffer.Length / Channels;
-            int micChannels = Mathf.Max(1, microphoneClip.channels);
-            int micFrames = microphoneClip.samples;
-            int micSampleCount = micFrames * micChannels;
+                microphoneClip.GetData(rawMicrophoneData, 0);
 
-            if (rawMicrophoneData == null || rawMicrophoneData.Length != micSampleCount)
-                rawMicrophoneData = new float[micSampleCount];
-
-            if (microphoneBuffer == null || microphoneBuffer.Length != buffer.Length)
-                microphoneBuffer = new float[buffer.Length];
-
-            int curFrame = Microphone.GetPosition(currentDevice);
-            int lastFrame = lastSamplePosition;
-
-            int available = curFrame < lastFrame
-                ? (micFrames - lastFrame) + curFrame
-                : (curFrame - lastFrame);
-
-            float micHz = microphoneClip.frequency;
-            float sourceStep = (micHz / (float)outputRate) * pitch;
-
-            int needed = Mathf.CeilToInt(outFrames * sourceStep) + 2;
-            if (available < needed)
-                return false;
-
-            microphoneClip.GetData(rawMicrophoneData, 0);
-
-            bool muteMicForClip = false;
-            lock (audioClipsLock)
-            {
-                for (int i = 0; i < audioClips.Count; i++)
+                bool muteMicForClip = false;
+                lock (audioClipsLock)
                 {
-                    if (!audioClips[i].IsPaused && audioClips[i].MuteMicrophone)
+                    for (int i = 0; i < audioClips.Count; i++)
                     {
-                        muteMicForClip = true;
-                        break;
-                    }
-                }
-            }
-
-            float sourcePosition = lastFrame + resamplePointer;
-
-            for (int i = 0; i < buffer.Length; i += Channels)
-            {
-                float left = 0f;
-                float right = 0f;
-
-                int aFrame = ((int)sourcePosition) % micFrames;
-                int bFrame = (aFrame + 1) % micFrames;
-                float frac = sourcePosition - Mathf.Floor(sourcePosition);
-
-                if (!muteMicrophone && !muteMicForClip)
-                {
-                    if (micChannels == 1)
-                    {
-                        float a = rawMicrophoneData[aFrame];
-                        float b = rawMicrophoneData[bFrame];
-                        left = right = Mathf.Lerp(a, b, frac) * gain;
-                    }
-                    else
-                    {
-                        int a = aFrame * micChannels;
-                        int b = bFrame * micChannels;
-
-                        float aL = rawMicrophoneData[Mathf.Clamp(a + 0, 0, rawMicrophoneData.Length - 1)];
-                        float aR = rawMicrophoneData[Mathf.Clamp(a + 1, 0, rawMicrophoneData.Length - 1)];
-                        float bL = rawMicrophoneData[Mathf.Clamp(b + 0, 0, rawMicrophoneData.Length - 1)];
-                        float bR = rawMicrophoneData[Mathf.Clamp(b + 1, 0, rawMicrophoneData.Length - 1)];
-
-                        left = Mathf.Lerp(aL, bL, frac) * gain;
-                        right = Mathf.Lerp(aR, bR, frac) * gain;
+                        if (!audioClips[i].IsPaused && audioClips[i].MuteMicrophone)
+                        {
+                            muteMicForClip = true;
+                            break;
+                        }
                     }
                 }
 
-                microphoneBuffer[i] = left;
-                if (Channels > 1 && i + 1 < buffer.Length)
-                    microphoneBuffer[i + 1] = right;
+                float sourcePosition = lastFrame + resamplePointer;
 
-                sourcePosition += sourceStep;
-            }
-
-            // Diagnostic: a live device that only ever returns exact zeros usually means the wrong device is selected
-            // or it doesn't support the requested sample rate
-            if (!muteMicrophone && !muteMicForClip && !reportedSilence)
-            {
-                bool silent = true;
-                for (int i = 0; i < microphoneBuffer.Length; i++)
+                for (int i = 0; i < buffer.Length; i += Channels)
                 {
-                    if (microphoneBuffer[i] != 0f)
+                    float left = 0f;
+                    float right = 0f;
+
+                    int aFrame = ((int)sourcePosition) % micFrames;
+                    int bFrame = (aFrame + 1) % micFrames;
+                    float frac = sourcePosition - Mathf.Floor(sourcePosition);
+
+                    if (!muteMicrophone && !muteMicForClip)
                     {
-                        silent = false;
-                        break;
-                    }
-                }
+                        if (micChannels == 1)
+                        {
+                            float a = rawMicrophoneData[aFrame];
+                            float b = rawMicrophoneData[bFrame];
+                            left = right = Mathf.Lerp(a, b, frac) * gain;
+                        }
+                        else
+                        {
+                            int a = aFrame * micChannels;
+                            int b = bFrame * micChannels;
 
-                silentReadTime = silent ? silentReadTime + outFrames / (float)outputRate : 0f;
-                if (silentReadTime > 10f)
-                {
-                    reportedSilence = true;
-                    LogManager.LogWarning($"Microphone '{currentDevice ?? "default"}' has returned complete silence for 10 seconds. Check the microphone selected in Gorilla Tag and in Windows sound settings.");
+                            float aL = rawMicrophoneData[Mathf.Clamp(a + 0, 0, rawMicrophoneData.Length - 1)];
+                            float aR = rawMicrophoneData[Mathf.Clamp(a + 1, 0, rawMicrophoneData.Length - 1)];
+                            float bL = rawMicrophoneData[Mathf.Clamp(b + 0, 0, rawMicrophoneData.Length - 1)];
+                            float bR = rawMicrophoneData[Mathf.Clamp(b + 1, 0, rawMicrophoneData.Length - 1)];
+
+                            left = Mathf.Lerp(aL, bL, frac) * gain;
+                            right = Mathf.Lerp(aR, bR, frac) * gain;
+                        }
+                    }
+
+                    microphoneBuffer[i] = left;
+                    if (Channels > 1 && i + 1 < buffer.Length)
+                        microphoneBuffer[i + 1] = right;
+
+                    sourcePosition += sourceStep;
                 }
+                int usedFrames = Mathf.FloorToInt(sourcePosition) - lastFrame;
+                lastSamplePosition = (lastFrame + usedFrames) % micFrames;
+                resamplePointer = sourcePosition - Mathf.Floor(sourcePosition);
             }
 
             if (!PostProcessClip)
@@ -588,6 +537,12 @@ namespace Seralyth.Managers
 
                         if (index >= maxFrames)
                         {
+                            if (clip.Looping)
+                            {
+                                clip.InternalPosition = 0f;
+                                continue;
+                            }
+
                             clipFinished = true;
                             break;
                         }
@@ -598,16 +553,35 @@ namespace Seralyth.Managers
 
                         if (nextIndex >= maxFrames)
                         {
+                            if (clip.Looping)
+                            {
+                                clip.InternalPosition = 0f;
+
+                                if (clip.Channels == 1)
+                                {
+                                    left = right = clip.Samples[index] * clip.Volume;
+                                }
+                                else
+                                {
+                                    int baseIdx = index * clip.Channels;
+                                    left = clip.Samples[baseIdx] * clip.Volume;
+                                    right = clip.Samples[baseIdx + 1] * clip.Volume;
+                                }
+
+                                continue;
+                            }
+
                             if (clip.Channels == 1)
                             {
-                                left = right = clip.Samples[index] * clip.Gain;
+                                left = right = clip.Samples[index] * clip.Volume;
                             }
                             else
                             {
                                 int baseIdx = index * clip.Channels;
-                                left = clip.Samples[baseIdx] * clip.Gain;
-                                right = clip.Samples[baseIdx + 1] * clip.Gain;
+                                left = clip.Samples[baseIdx] * clip.Volume;
+                                right = clip.Samples[baseIdx + 1] * clip.Volume;
                             }
+
                             clipFinished = true;
                         }
                         else
@@ -620,7 +594,7 @@ namespace Seralyth.Managers
                                     clip.Samples[index],
                                     clip.Samples[nextIndex],
                                     frac
-                                ) * clip.Gain;
+                                ) * clip.Volume;
                             }
                             else
                             {
@@ -632,11 +606,11 @@ namespace Seralyth.Managers
                                 float l2 = clip.Samples[baseIdx2];
                                 float r2 = clip.Samples[baseIdx2 + 1];
 
-                                left = Mathf.Lerp(l1, l2, frac) * clip.Gain;
-                                right = Mathf.Lerp(r1, r2, frac) * clip.Gain;
+                                left = Mathf.Lerp(l1, l2, frac) * clip.Volume;
+                                right = Mathf.Lerp(r1, r2, frac) * clip.Volume;
                             }
 
-                            clip.InternalPosition += Mathf.Max(0.0001f, clip.Step * clip.Pitch);
+                            clip.InternalPosition += Mathf.Max(0.0001f, clip.Step * clip.Speed);
                         }
 
                         buffer[i] += left;
@@ -646,7 +620,7 @@ namespace Seralyth.Managers
                         if (clipFinished) break;
                     }
 
-                    if (clipFinished)
+                    if (clipFinished && !clip.Looping)
                         audioClips.RemoveAt(c);
                 }
             }
@@ -659,10 +633,6 @@ namespace Seralyth.Managers
 
             for (int i = 0; i < buffer.Length; i++)
                 buffer[i] = Mathf.Clamp(buffer[i], -1f, 1f);
-
-            int usedFrames = Mathf.FloorToInt(sourcePosition) - lastFrame;
-            lastSamplePosition = (lastFrame + usedFrames) % micFrames;
-            resamplePointer = sourcePosition - Mathf.Floor(sourcePosition);
 
             return true;
         }

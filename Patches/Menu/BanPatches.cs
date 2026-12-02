@@ -27,6 +27,7 @@ using PlayFab.Internal;
 using Seralyth.Managers;
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace Seralyth.Patches.Menu
 {
@@ -96,7 +97,7 @@ namespace Seralyth.Patches.Menu
         {
             public static bool enabled;
 
-            private static bool Prefix(object reqContainerObj)
+            public static bool Prefix(object reqContainerObj)
             {
                 if (!enabled || reqContainerObj == null)
                     return true;
@@ -106,20 +107,34 @@ namespace Seralyth.Patches.Menu
                 if (callRequestContainer.ErrorCallback != null)
                 {
                     Action<PlayFabError> errorCallback = callRequestContainer.ErrorCallback;
+                    PlayFabError fakeError = null;
                     void overrideError(PlayFabError error)
                     {
                         if (error.ErrorMessage.ToLower().Contains("ban") || error.ErrorMessage.ToLower().Contains("banned") || error.ErrorMessage.ToLower().Contains("suspended") || error.ErrorMessage.ToLower().Contains("suspension"))
                         {
-                            if (error.ErrorMessage.ToLower().Contains("this ip has been banned"))
+                            if (error.ErrorMessage.ToLower().Contains("this ip"))
                                 NotificationManager.SendNotification("<color=grey>[</color><color=red>ANTI-BAN</color><color=grey>]</color> Your IP address is currently banned.");
                             else
                                 NotificationManager.SendNotification("<color=grey>[</color><color=red>ANTI-BAN</color><color=grey>]</color> Your account is currently banned.");
-                            PlayFabError fakeError = new PlayFabError
+                            Dictionary<string, List<string>>.Enumerator enumerator = error.ErrorDetails.GetEnumerator();
+                            if (enumerator.Current.Value[0] == null || enumerator.Current.Value[0] == "Indefinite")
                             {
-                                Error = PlayFabErrorCode.UnknownError,
-                                ErrorMessage = "An unknown error occurred.", // thinking of setting it to the original. I think the Error is the one that the game uses to crash you. Not the ErrorMessage. idk - kingofnetflix
-                                ErrorDetails = new Dictionary<string, List<string>>()
-                            };
+                                fakeError = new PlayFabError
+                                {
+                                    Error = PlayFabErrorCode.UnknownError,
+                                    ErrorMessage = $"Your {(error.ErrorMessage.ToLower().Contains("this ip") ? "IP address" : "account")} has been banned indefinitely.",
+                                    ErrorDetails = new Dictionary<string, List<string>>()
+                                };
+                            }
+                            else if (enumerator.Current.Value[0] != "Indefinite")
+                            {
+                                fakeError = new PlayFabError
+                                {
+                                    Error = PlayFabErrorCode.UnknownError,
+                                    ErrorMessage = $"Your {(error.ErrorMessage.ToLower().Contains("this ip") ? "IP address" : "account")} has been banned. Hours left: {(int)((DateTime.Parse(enumerator.Current.Value[0]) - DateTime.UtcNow).TotalHours + 1.0)}",
+                                    ErrorDetails = new Dictionary<string, List<string>>()
+                                };
+                            }
                             errorCallback?.Invoke(fakeError);
                             return;
                         }
@@ -127,6 +142,14 @@ namespace Seralyth.Patches.Menu
                     }
 
                     callRequestContainer.ErrorCallback = overrideError;
+                    if (!NetworkSystem.Instance.InRoom)
+                        Task.Run(async () =>
+                        {
+                            while (GorillaComputer.instance == null)
+                                await Task.Delay(16);
+
+                            GorillaComputer.instance.GeneralFailureMessage(fakeError.ErrorMessage);
+                        });
                 }
 
                 return true;
@@ -136,38 +159,8 @@ namespace Seralyth.Patches.Menu
         [HarmonyPatch(typeof(PlayFabWebRequest), nameof(PlayFabWebRequest.MakeApiCall))]
         public class AntiBanCrash2
         {
-            private static bool Prefix(object reqContainerObj)
-            {
-                if (!AntiBanCrash1.enabled || reqContainerObj == null)
-                    return true;
-
-                CallRequestContainer callRequestContainer = (CallRequestContainer)reqContainerObj;
-
-                if (callRequestContainer.ErrorCallback != null)
-                {
-                    Action<PlayFabError> errorCallback = callRequestContainer.ErrorCallback;
-                    void overrideError(PlayFabError error)
-                    {
-                        if (error.ErrorMessage.Contains("ban") || error.ErrorMessage.Contains("banned") || error.ErrorMessage.Contains("suspended") || error.ErrorMessage.Contains("suspension"))
-                        {
-                            NotificationManager.SendNotification("<color=grey>[</color><color=red>ANTI-BAN</color><color=grey>]</color> Your account is currently banned.");
-                            PlayFabError fakeError = new PlayFabError
-                            {
-                                Error = PlayFabErrorCode.UnknownError,
-                                ErrorMessage = "An unknown error occurred.",
-                                ErrorDetails = new Dictionary<string, List<string>>()
-                            };
-                            errorCallback?.Invoke(fakeError);
-                            return;
-                        }
-                        errorCallback?.Invoke(error);
-                    }
-
-                    callRequestContainer.ErrorCallback = overrideError;
-                }
-
-                return true;
-            }
+            public static bool Prefix(object reqContainerObj)
+                        => AntiBanCrash1.Prefix(reqContainerObj);
         }
     }
 }

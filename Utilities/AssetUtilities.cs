@@ -37,7 +37,7 @@ namespace Seralyth.Utilities
         private static AssetBundle assetBundle;
         private static void LoadAssetBundle()
         {
-            Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream($"{PluginInfo.ClientResourcePath}.seralythmenu"); // Change later once we get the Unity project
+            Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream($"{PluginInfo.ClientResourcePath}.seralythmenu");
             if (stream != null)
                 assetBundle = AssetBundle.LoadFromStream(stream);
             else
@@ -78,7 +78,7 @@ namespace Seralyth.Utilities
 
                 string filePath = $"{GetGamePath()}/{PluginInfo.BaseDirectory}/{fileName}";
                 string url = $"file://{filePath}";
-                var handler = new DownloadHandlerAudioClip(url, GetAudioType(GetFileExtension(fileName)));
+                var handler = new DownloadHandlerAudioClip(url, AudioType.UNKNOWN);
 
                 using UnityWebRequest request = new UnityWebRequest(url, UnityWebRequest.kHttpVerbGET, handler, null);
 

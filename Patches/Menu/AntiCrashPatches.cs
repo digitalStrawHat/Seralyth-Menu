@@ -81,15 +81,15 @@ namespace Seralyth.Patches.Menu
         [HarmonyPatch(typeof(DeployedChild), nameof(DeployedChild.Deploy))]
         public class Deploy
         {
-            public static void Postfix(DeployedChild __instance, DeployableObject parent, Vector3 launchPos, Quaternion launchRot, Vector3 releaseVel, bool isRemote = false)
+            public static void Prefix(DeployedChild __instance, DeployableObject parent, Vector3 launchPos, Quaternion launchRot, Vector3 releaseVel, bool isRemote = false)
             {
-                if (enabled)
-                    __instance._rigidbody.linearVelocity = __instance._rigidbody.linearVelocity.ClampMagnitudeSafe(100f);
+                if (enabled && parent.m_VRRig != VRRig.LocalRig && releaseVel.magnitude > 10f)
+                    return;
             }
         }
 
         [HarmonyPatch(typeof(LuauVm), nameof(LuauVm.OnEvent))]
-        public class OnEvent
+        public class LuauVmOnEvent
         {
             public static bool Prefix(EventData eventData)
             {
@@ -108,13 +108,6 @@ namespace Seralyth.Patches.Menu
 
                 return true;
             }
-        }
-
-        [HarmonyPatch(typeof(RoomSystem), nameof(RoomSystem.SearchForShuttle))]
-        public class SearchForShuttle
-        {
-            public static bool Prefix(object[] shuffleData, PhotonMessageInfoWrapped info) =>
-                !enabled;
         }
 
         [HarmonyPatch(typeof(RoomInfo), nameof(RoomInfo.InternalCacheProperties))]
@@ -149,6 +142,20 @@ namespace Seralyth.Patches.Menu
             }
         }
 
-
+        [HarmonyPatch(typeof(GTSignalRelay), "Photon.Realtime.IOnEventCallback.OnEvent", new System.Type[] { typeof(EventData) })]
+        public class GTSignalRelayOnEvent
+        {
+            public static bool Prefix(EventData eventData)
+            {
+                if (enabled && eventData.Code == 186 && eventData.CustomData is object[] array)
+                {
+                    if (array.Length == 0)
+                        return false;
+                    if (!(array[0] is int))
+                        return false;
+                }
+                return true;
+            }
+        }
     }
 }

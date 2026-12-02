@@ -22,8 +22,11 @@
 using ExitGames.Client.Photon;
 using GorillaExtensions;
 using GorillaLocomotion;
+using GorillaNetworking;
+using GorillaTag.CosmeticSystem;
 using Photon.Pun;
 using Photon.Realtime;
+using Seralyth.Classes.Menu;
 using Seralyth.Extensions;
 using Seralyth.Managers;
 using Seralyth.Menu;
@@ -32,132 +35,294 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using static Seralyth.Extensions.VRRigExtensions;
 using static Seralyth.Menu.Main;
 using static Seralyth.Utilities.RandomUtilities;
 using static Seralyth.Utilities.RigUtilities;
+using Object = UnityEngine.Object;
 using Random = UnityEngine.Random;
 
 namespace Seralyth.Mods
 {
     public static class Projectiles
     {
-        public static readonly string[] ProjectileObjectNames = {
-            "SnowballLeftAnchor",
-            "SnowballRightAnchor",
-            "GrowingSnowballLeftAnchor",
-            "GrowingSnowballRightAnchor",
-            "WaterBalloonLeftAnchor",
-            "WaterBalloonRightAnchor",
-            "LavaRockAnchor",
-            "LavaRockAnchor",
-            "BucketGiftFunctionalAnchor_Left",
-            "BucketGiftFunctionalAnchor_Right",
-            "ScienceCandyLeftAnchor",
-            "ScienceCandyRightAnchor",
-            "FishFoodLeftAnchor",
-            "FishFoodRightAnchor",
-            "AppleLeftAnchor",
-            "AppleRightAnchor",
-            "TrickTreatFunctionalAnchor",
-            "TrickTreatFunctionalAnchorRIGHT Variant",
-            "VotingRockAnchor_LEFT",
-            "VotingRockAnchor_RIGHT",
-            "BookLeftAnchor",
-            "BookRightAnchor",
-            "CoinLeftAnchor",
-            "CoinRightAnchor",
-            "EggLeftHand_Anchor Variant",
-            "EggRightHand_Anchor Variant",
-            "IceCreamLeftAnchor",
-            "IceCreamRightAnchor",
-            "HotDogLeftAnchor",
-            "HotDogRightAnchor",
-            "Fireworks_Anchor Variant_Left Hand",
-            "Fireworks_Anchor Variant_Right Hand",
-            "Papers_Anchor Variant_Left Hand",
-            "Papers_Anchor Variant_Right Hand",
-            "IceCreamScoopLeftAnchor",
-            "IceCreamScoopRightAnchor",
-            "ChipsLeftAnchor",
-            "ChipsRightAnchor",
-            "SalsaLeftAnchor",
-            "SalsaRightAnchor",
-            "ApplePieLeftAnchor",
-            "ApplePieRightAnchor",
-            "GrowingMashedPotatoLeftAnchor",
-            "GrowingMashedPotatoRightAnchor",
-            "BerryPieLeftAnchor",
-            "BerryPieRightAnchor",
-            "LayerDipLeftAnchor",
-            "LayerDipRightAnchor",
-            "PumpkinPieLeftAnchor",
-            "PumpkinPieRightAnchor",
-            "GrowingStuffingLeftAnchor",
-            "GrowingStuffingRightAnchor",
-            "CornLeftAnchor",
-            "CornRightAnchor",
-            "TurkeyLegLeftAnchor",
-            "TurkeyLegRightAnchor",
-            "GoalpostFootball_Anchor_LeftHand",
-            "GoalpostFootball_Anchor_RightHand",
-            "PopcornBall_Anchor_Left",
-            "PopcornBall_Anchor_Right",
-            "CrackedPlate_Lump_Projectile_Anchor_LEFT",
-            "CrackedPlate_Lump_Projectile_Anchor_RIGHT",
-            "PortableBonfire_Sticks_Anchor_LeftHand",
-            "PortableBonfire_Sticks_Anchor_RightHand",
-            "Walnut_Anchor_Left",
-            "Walnut_Anchor_Right",
-            "HotCocoaCup_Anchor_LEFT",
-            "HotCocoaCup_Anchor_RIGHT",
-            "SlingshotProjectile",
-            "SlingshotProjectile",
-            "PillowProjectile_Anchor_LEFT",
-            "PillowProjectile_Anchor_RIGHT",
-            "CakePieces_Anchor_LEFT",
-            "CakePieces_Anchor_RIGHT",
-            "BalloonAnimalProjectileAnchor_LEFT",
-            "BalloonAnimalProjectileAnchor_RIGHT",
-            "EnergyWafer_Anchor_LEFT",
-            "EnergyWafer_Anchor_RIGHT"
-        };
-
-        public static string SnowballName = "GrowingSnowball";
-
-        public static Coroutine RigCoroutine;
-        public static IEnumerator EnableRig()
+        public class ProjectileEntry
         {
-            yield return new WaitForSeconds(projDebounceType + 0.2f);
-            VRRig.LocalRig.enabled = true;
+            public string Name;
+            public SnowballThrowable ThrowableLeft;
+            public SnowballThrowable ThrowableRight;
+            public SnowballThrowable Throwable => ThrowableRight;
+            public int ThrowableIndex => Throwable.throwableMakerIndex;
         }
 
-        public static Coroutine DisableCoroutine;
-        public static IEnumerator DisableProjectile(SnowballThrowable Throwable)
+        internal static List<ProjectileEntry> _cachedProjectileEntries;
+        private static bool _isBuildingCache = false;
+
+        public static void BuildProjectileCache(Action onComplete = null)
         {
-            yield return new WaitForSeconds(projDebounceType + 0.2f);
-            Throwable.SetSnowballActiveLocal(false);
+            if (_cachedProjectileEntries != null)
+            {
+                onComplete?.Invoke();
+                return;
+            }
+            if (_isBuildingCache || !CosmeticsV2Spawner_Dirty.isPrepared)
+                return;
+
+            var allCosmeticsArraySO = CosmeticsController.instance.v2_allCosmeticsInfoAssetRef.Asset as AllCosmeticsArraySO;
+            if (allCosmeticsArraySO == null)
+                return;
+
+            _isBuildingCache = true;
+
+            try
+            {
+                var entries = new List<ProjectileEntry>();
+                var pending = new List<(CosmeticInfoV2 info, string rightId, string leftId)>();
+
+                foreach (var cosmeticRef in allCosmeticsArraySO.sturdyAssetRefs)
+                {
+                    CosmeticInfoV2 info = cosmeticRef.obj.info;
+                    if (!info.isThrowable)
+                        continue;
+                    if (pending.Exists(p => p.info.throwableIndex == info.throwableIndex))
+                        continue;
+
+                    bool hasRight = CosmeticsV2Spawner_Dirty.GetPlayfabIdFromThrowableIndex(false, info.throwableIndex, out string rightId);
+                    bool hasLeft = CosmeticsV2Spawner_Dirty.GetPlayfabIdFromThrowableIndex(true, info.throwableIndex, out string leftId);
+                    if (!hasRight && !hasLeft)
+                        continue;
+
+                    pending.Add((info, hasRight ? rightId : null, hasLeft ? leftId : null));
+                }
+
+                int remaining = pending.Count;
+                if (remaining == 0)
+                {
+                    _cachedProjectileEntries = entries;
+                    _isBuildingCache = false;
+                    onComplete?.Invoke();
+                    return;
+                }
+
+                void Finish()
+                {
+                    if (--remaining == 0)
+                    {
+                        _cachedProjectileEntries = entries;
+                        _isBuildingCache = false;
+                        ButtonInfo projectileButton = Buttons.GetIndex("Change Projectile");
+                        projectileButton?.onValueChanged?.Invoke();
+                        onComplete?.Invoke();
+                    }
+                }
+
+                async void ResolveThrowable((CosmeticInfoV2 info, string rightId, string leftId) item)
+                {
+                    try
+                    {
+                        string name = CleanProjectileName(item.info.displayName);
+                        if (name.Equals("Firework Mortar"))
+                        {
+                            Finish();
+                            return;
+                        }
+
+                        var registry = VRRig.LocalRig?.cosmeticsObjectRegistry;
+                        if (registry == null)
+                        {
+                            LogManager.LogError("CosmeticsItemRegistry on our rig is null??");
+                            Finish();
+                            return;
+                        }
+
+                        if (item.leftId != null) registry.Cosmetic(item.leftId);
+                        if (item.rightId != null) registry.Cosmetic(item.rightId);
+
+                        float start = Time.time;
+                        SnowballThrowable left = null, right = null;
+
+                        bool Satisfied() => (item.leftId == null || left != null) && (item.rightId == null || right != null);
+
+                        while (!Satisfied())
+                        {
+                            left = FindByThrowableIndex(SnowballMaker.leftHandInstance, item.info.throwableIndex);
+                            right = FindByThrowableIndex(SnowballMaker.rightHandInstance, item.info.throwableIndex);
+
+                            if (Satisfied())
+                                break;
+
+                            if (Time.time > start + 5f)
+                            {
+                                LogManager.LogError($"Throwable (index: {item.info.throwableIndex}, right id: {item.rightId}, left id: {item.leftId}) took too long to spawn, so I'm just gonna go");
+                                break;
+                            }
+
+                            await Awaitable.EndOfFrameAsync(default);
+                        }
+
+                        if (left != null) left.velocityEstimator = SnowballMaker.leftHandInstance?.velocityEstimator;
+                        if (right != null) right.velocityEstimator = SnowballMaker.rightHandInstance?.velocityEstimator;
+
+                        entries.Add(new ProjectileEntry
+                        {
+                            Name = name,
+                            ThrowableLeft = left,
+                            ThrowableRight = right
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        LogManager.LogError($"Trying to resolve throwable failed (index: {item.info.throwableIndex}, right id: {item.rightId}, left id: {item.leftId}): {ex}");
+                    }
+                    finally
+                    {
+                        Finish();
+                    }
+                }
+
+                foreach (var item in pending)
+                    ResolveThrowable(item);
+            }
+            catch (Exception ex)
+            {
+                LogManager.LogError($"BuildProjectileCache failed: {ex}");
+                _isBuildingCache = false;
+            }
+        }
+
+        private static SnowballThrowable FindByThrowableIndex(SnowballMaker maker, int throwableIndex)
+        {
+            if (maker == null)
+                return null;
+            foreach (var sb in maker.snowballs)
+            {
+                if (sb != null && sb.throwableMakerIndex == throwableIndex)
+                    return sb;
+            }
+            return null;
+        }
+
+        public static IReadOnlyList<ProjectileEntry> GetAll()
+        {
+            if (_cachedProjectileEntries == null && !_isBuildingCache)
+                BuildProjectileCache();
+            return (IReadOnlyList<ProjectileEntry>)_cachedProjectileEntries ?? Array.Empty<ProjectileEntry>();
+        }
+
+        public static ProjectileEntry GetPreferredProjectileEntry() =>
+            GetAll()[ProjectileMode];
+        public static ProjectileEntry GetGrowingSnowballProjectileEntry()
+        {
+            ProjectileEntry entry = GetPreferredProjectileEntry();
+            if (entry.Throwable is GrowingSnowballThrowable)
+                return entry;
+            return FindProjectile("Growing Snowball");
+        }
+
+        public static ProjectileEntry FindProjectile(string name) =>
+            GetAll().FirstOrDefault(e => e.Name.Contains(name, StringComparison.OrdinalIgnoreCase));
+
+        public static string CleanProjectileName(string name)
+        {
+            name = name.Trim().TrimEnd('.');
+
+            name = Regex.Replace(name, "([a-z])([A-Z])", "$1 $2");
+            name = Regex.Replace(name, @"\s+", " ").Trim();
+
+            name = Regex.Replace(name, @"^Throwable\s+", "", RegexOptions.IgnoreCase);
+            name = Regex.Replace(
+                name,
+                @"(\s+(Right Hand|Left Hand|Right|Left|Projectile|Throwable|R|L))+$",
+                "",
+                RegexOptions.IgnoreCase);
+
+            name = name.Trim();
+            name = Regex.Replace(name, @"\s+", " ");
+            name = ToTitleCase(name);
+
+            switch (name)
+            {
+                case "Layerdip":
+                    return "Layer Dip";
+                case "Icecreamscoop":
+                    return "Ice Cream Scoop";
+                case "Portable Bonfire Stick":
+                    return "Bonfire Stick";
+                case "Tricktreat Piece":
+                    return "Trick or Treat";
+            }
+            return name;
         }
 
         public static bool friendSided;
         public static int friendProjectileScale = 1;
-        public static void FriendProjectileScale(bool positive = true)
+        public static void ApplyFriendProjectileScale(int index) => friendProjectileScale = index;
+
+        public enum ThrowableHand
         {
-            if (positive)
-                friendProjectileScale += 1;
-            else
-                friendProjectileScale -= 1;
-
-            if (friendProjectileScale > 5)
-                friendProjectileScale = 1;
-            if (friendProjectileScale < 1)
-                friendProjectileScale = 5;
-
-            Buttons.GetIndex("Friend Projectile Scale").overlapText = "Friend Projectile Scale <color=grey>[</color><color=green>" + friendProjectileScale + "</color><color=grey>]</color>";
+            Left,
+            Right,
+            Both,
+            Dynamic
         }
-        public static void LaunchLocalProjectile(Vector3 position, Vector3 velocity, int projectileType, int index, bool overrideColor, Color32 color, int scale, int projectileHash, VRRig rig)
+        private static RoomSystem.ProjectileSource ToProjectileSource(ThrowableHand hand)
+        {
+            switch (hand)
+            {
+                case ThrowableHand.Left:
+                    return RoomSystem.ProjectileSource.LeftHand;
+                case ThrowableHand.Right:
+                    return RoomSystem.ProjectileSource.RightHand;
+                default:
+                    return RoomSystem.ProjectileSource.RightHand;
+            }
+        }
+        public static void UpdateNetworkedProjectile(int index = -1, int modelIndex = -1, ThrowableHand hand = ThrowableHand.Dynamic)
+        {
+            if (hand == ThrowableHand.Left || hand == ThrowableHand.Both)
+                VRRig.LocalRig.LeftThrowableProjectileIndex = index;
+            if (hand == ThrowableHand.Right || hand == ThrowableHand.Both)
+                VRRig.LocalRig.RightThrowableProjectileIndex = index;
+            else if (hand == ThrowableHand.Dynamic)
+                if (VRRig.LocalRig.LeftThrowableProjectileIndex == -1)
+                    VRRig.LocalRig.RightThrowableProjectileIndex = index;
+                else if (VRRig.LocalRig.RightThrowableProjectileIndex == -1)
+                    VRRig.LocalRig.LeftThrowableProjectileIndex = index;
+            VRRig.LocalRig.SetRandomThrowableModelIndex(modelIndex);
+            VRRig.LocalRig.myBodyDockPositions.RefreshTransferrableItems();
+        }
+
+        public static void ClearNetworkedProjectile(ThrowableHand hand = ThrowableHand.Dynamic)
+        {
+            if (hand == ThrowableHand.Dynamic)
+                for (int i = 0; i < 2; i++)
+                    UpdateNetworkedProjectile(-1, -1, hand);
+            else if (hand == ThrowableHand.Left)
+                UpdateNetworkedProjectile(-1, -1, ThrowableHand.Left);
+            else if (hand == ThrowableHand.Right)
+                UpdateNetworkedProjectile(-1, -1, ThrowableHand.Right);
+        }
+
+        public static SnowballThrowable GetThrowableByHand(ThrowableHand hand = ThrowableHand.Dynamic)
+        {
+            GameObject throwable = hand switch
+            {
+                ThrowableHand.Left => VRRig.LocalRig.myBodyDockPositions.GetLeftHandThrowable(),
+                ThrowableHand.Right => VRRig.LocalRig.myBodyDockPositions.GetRightHandThrowable(),
+                ThrowableHand.Dynamic => VRRig.LocalRig.myBodyDockPositions.GetRightHandThrowable() ?? VRRig.LocalRig.myBodyDockPositions.GetLeftHandThrowable(),
+                _ => VRRig.LocalRig.myBodyDockPositions.GetRightHandThrowable()
+            };
+
+            return throwable?.GetComponent<SnowballThrowable>();
+        }
+
+        public static void SetSnowballSize(int size, ThrowableHand hand = ThrowableHand.Dynamic) =>
+            (GetThrowableByHand(hand) as GrowingSnowballThrowable)?.SetSizeLevelAuthority(size);
+
+        public static void LaunchLocalProjectile(Vector3 position, Vector3 velocity, byte projectileType, int index, bool overrideColor, Color32 color, int scale, int projectileHash, VRRig rig)
         {
             try
             {
@@ -180,100 +345,89 @@ namespace Seralyth.Mods
             }
             catch (Exception e)
             {
-                LogManager.LogError($"Friend Projectile error: {e.Message}. Full exception:\n{e}");
+                LogManager.LogError($"Launching a Local Projectile errored: {e.Message}. Full exception:\n{e}");
             }
         }
 
+        public static void LaunchLocalGrowingSnowball(string snowballName, Vector3 position, Vector3 velocity, float scale, int index, Color color, VRRig sender)
+        {
+            GrowingSnowballThrowable snowball = FindProjectile(snowballName)?.Throwable as GrowingSnowballThrowable ?? null;
+            SlingshotProjectile projectile = snowball.SpawnGrowingSnowball(ref velocity, scale);
+            projectile.Launch(position, velocity, sender.Creator, false, false, index, scale, true, new Color(color.r, color.g, color.b, 1f));
+        }
+
+        public static bool CanCallNow(FXType type)
+        {
+            if (projDebounceType == -1)
+            {
+                if (friendSided || clientSided)
+                    return true;
+                else
+                    return VRRig.LocalRig.fxSettings.CanCallNow((int)type);
+            }
+            else
+            {
+                if (projDebounceType > 0f)
+                {
+                    projDebounce = Time.time + projDebounceType;
+                    return true;
+                }
+                else
+                    return false;
+            }
+        }
         public static bool clientSided;
-        public static void BetaFireProjectile(string projectileName, Vector3 position, Vector3 velocity, Color color, RaiseEventOptions options = null, bool bypassTeleport = false)
+        public static void SendProjectile(ProjectileEntry projectile, Vector3 position, Vector3 velocity, Color? color = null, RaiseEventOptions options = null, ThrowableHand hand = ThrowableHand.Dynamic, bool bypassTeleport = false)
         {
             try
             {
-                color.a = 1f;
+                projectileFrameSent = Time.frameCount;
+                ProjectileWatcherCoroutine ??= CoroutineManager.instance.StartCoroutine(ProjectileWatcher());
 
-                if (velocity.magnitude > 9999f)
-                    velocity = velocity.normalized * 9999f;
-
-                options ??= new RaiseEventOptions
+                if (options == null)
                 {
-                    Receivers = ReceiverGroup.All
-                };
-
-                SnowballThrowable Throwable = GetProjectile(projectileName);
-
-                if (projectileName != "SlingshotProjectile")
-                {
-                    if (Throwable == null)
-                        throw new Exception("Throwable is null");
-
-                    if (!Throwable.gameObject.activeSelf)
+                    if (friendSided && !ServerData.Administrators.ContainsKey(NetworkSystem.Instance.LocalPlayer.UserId))
                     {
-                        Throwable.SetSnowballActiveLocal(true);
-                        Throwable.transform.position = GorillaTagger.Instance.leftHandTransform.position;
-                        Throwable.transform.rotation = GorillaTagger.Instance.leftHandTransform.rotation;
-
-                        if (Buttons.GetIndex("Random Projectile").enabled)
-                            CoroutineManager.instance.StartCoroutine(DisableProjectile(Throwable));
-                        else
+                        options = new RaiseEventOptions
                         {
-                            if (DisableCoroutine != null)
-                                CoroutineManager.instance.StopCoroutine(DisableCoroutine);
-
-                            DisableCoroutine = CoroutineManager.instance.StartCoroutine(DisableProjectile(Throwable));
-                        }
+                            TargetActors = NetworkSystem.Instance.PlayerListOthers
+                                .Where(p => FriendManager.IsPlayerFriend(p))
+                                .Select(p => p.ActorNumber)
+                                .Concat(new[] { NetworkSystem.Instance.LocalPlayer.ActorNumber })
+                                .ToArray()
+                        };
                     }
+                    else
+                        options = new RaiseEventOptions { Receivers = ReceiverGroup.All };
                 }
 
-                if (Time.time > projDebounce)
+                if (CanCallNow(FXType.Projectile) || !NetworkSystem.Instance.InRoom)
                 {
-                    if (Vector3.Distance(GorillaTagger.Instance.bodyCollider.transform.position, position) > 3.9f && !bypassTeleport || (!clientSided && !friendSided))
-                    {
-                        VRRig.LocalRig.enabled = false;
+                    if (!color.HasValue)
+                        color = CalculateProjectileColor();
+
+                    SnowballThrowable Throwable = projectile.Throwable ?? throw new Exception("Throwable is null");
+                    UpdateNetworkedProjectile(projectile.ThrowableIndex, targetProjectileIndex, hand);
+                    VRRig.LocalRig.SetThrowableProjectileColor(true, color.Value);
+
+                    if (Vector3.Distance(GorillaTagger.Instance.bodyCollider.transform.position, position) > 3.9f && !bypassTeleport && !clientSided && !friendSided && NetworkSystem.Instance.InRoom)
                         VRRig.LocalRig.transform.position = position + new Vector3(0f, velocity.y > 0f ? -3f : 3f, 0f);
 
-                        if (RigCoroutine != null)
-                            CoroutineManager.instance.StopCoroutine(RigCoroutine);
-
-                        RigCoroutine = CoroutineManager.instance.StartCoroutine(EnableRig());
-                    }
-
-                    bool showSelf = options.Receivers == ReceiverGroup.All || options.TargetActors.Contains(PhotonNetwork.LocalPlayer.ActorNumber);
-
-                    if (showSelf)
+                    int index = GetProjectileIncrement(position, velocity, Throwable.transform.lossyScale.x);
+                    if (Throwable is GrowingSnowballThrowable)
                     {
-                        if (options.Receivers == ReceiverGroup.All)
-                            options.Receivers = ReceiverGroup.Others;
+                        int scale = friendSided ? Math.Max(SnowballSize, friendProjectileScale) : SnowballSize;
+                        GrowingSnowballThrowable GrowingSnowball = GetThrowableByHand(hand) as GrowingSnowballThrowable ?? throw new Exception("GrowingSnowball Throwable is null");
 
-                        if (options.TargetActors.Contains(PhotonNetwork.LocalPlayer.ActorNumber))
-                        {
-                            List<int> targetActors = options.TargetActors.ToList();
-                            targetActors.Remove(PhotonNetwork.LocalPlayer.ActorNumber);
-                            options.TargetActors = targetActors.ToArray();
-                        }
-                    }
-
-                    if (projectileName.Contains(SnowballName))
-                    {
-                        int scale = friendSided ? Math.Max(Overpowered.snowballScale, friendProjectileScale) : Overpowered.snowballScale;
-                        GrowingSnowballThrowable GrowingSnowball = Throwable as GrowingSnowballThrowable;
-
-                        int index = Overpowered.GetProjectileIncrement(position, velocity, Throwable.transform.lossyScale.x);
-
-                        SlingshotProjectile slingshotProjectile;
-                        if (showSelf)
-                        {
-                            slingshotProjectile = GrowingSnowball.SpawnGrowingSnowball(ref velocity, scale);
-                            slingshotProjectile.Launch(position, velocity, NetworkSystem.Instance.LocalPlayer, false, false, index, scale, true, color);
-                        }
-
-                        if (PhotonNetwork.InRoom && !clientSided)
+                        if (NetworkSystem.Instance.InRoom || friendSided)
                         {
                             if (friendSided)
                             {
-                                Color32 color32 = color;
+                                Color32 color32 = color.Value;
 
                                 object[] projectileSendData = new object[8];
                                 projectileSendData[0] = "sendSnowball";
+                                projectileSendData[1] = projectile.Name;
                                 projectileSendData[1] = position;
                                 projectileSendData[2] = velocity;
                                 projectileSendData[3] = color32.r;
@@ -282,93 +436,101 @@ namespace Seralyth.Mods
                                 projectileSendData[6] = GrowingSnowball.snowballSizeLevels[scale].snowballScale;
                                 projectileSendData[7] = index;
 
-                                PhotonNetwork.RaiseEvent(FriendManager.FriendByte, projectileSendData, options, SendOptions.SendUnreliable);
+                                PhotonNetwork.RaiseEvent(FriendManager.FriendByte, projectileSendData, options, SendOptions.SendReliable);
+                                LaunchLocalGrowingSnowball(projectile.Name, position, velocity, GrowingSnowball.snowballSizeLevels[scale].snowballScale, index, color.Value, VRRig.LocalRig);
                             }
-                            else
+                            else if (NetworkSystem.Instance.InRoom)
                             {
-                                PhotonNetwork.RaiseEvent(176, new object[]
+                                if (GrowingSnowball.changeSizeEvent == null)
+                                    throw new Exception("GrowingSnowball changeSizeEvent is null");
+                                else if (GrowingSnowball.snowballThrowEvent == null)
+                                    throw new Exception("GrowingSnowball snowballThrowEvent is null");
+
+                                PhotonNetwork.RaiseEvent(PhotonEvent.PHOTON_EVENT_CODE, new object[]
                                 {
                                     GrowingSnowball.changeSizeEvent._eventId,
                                     scale
-                                }, options, new SendOptions
-                                {
-                                    Reliability = false,
-                                    Encrypt = true
-                                });
+                                }, options, SendOptions.SendReliable);
 
-                                PhotonNetwork.RaiseEvent(176, new object[]
+                                PhotonNetwork.RaiseEvent(PhotonEvent.PHOTON_EVENT_CODE, new object[]
                                 {
                                     GrowingSnowball.snowballThrowEvent._eventId,
                                     position,
                                     velocity,
                                     index
-                                }, options, new SendOptions
-                                {
-                                    Reliability = false,
-                                    Encrypt = true
-                                });
+                                }, options, SendOptions.SendReliable);
+
+                                RPCProtection();
                             }
+
                         }
+                        else if (!NetworkSystem.Instance.InRoom || clientSided)
+                            LaunchLocalGrowingSnowball(projectile.Name, position, velocity, GrowingSnowball.snowballSizeLevels[scale].snowballScale, index, color.Value, VRRig.LocalRig);
                     }
                     else
                     {
-                        if (NetworkSystem.Instance.InRoom || clientSided)
+                        Color32 color32 = color.Value;
+
+                        List<object> projectileSendData = new List<object>
                         {
-                            int index = Overpowered.GetProjectileIncrement(position, velocity, Throwable.transform.lossyScale.x);
+                            position,
+                            velocity,
+                            (byte)ToProjectileSource(hand),
+                            index,
+                            true,
+                            color32.r,
+                            color32.g,
+                            color32.b,
+                            color32.a
+                        };
 
-                            Color32 color32 = color;
-
-                            int projectileSource = projectileName == "SlingshotProjectile" ? 0 : (projectileName.ToLower().Contains("left") ? 1 : 2);
-                            List<object> projectileSendData = new List<object>
-                            {
-                                position,
-                                velocity,
-                                projectileSource,
-                                index,
-                                true,
-                                color32.r,
-                                color32.g,
-                                color32.b,
-                                color32.a
-                            };
-
-                            List<object> sendEventData = new List<object>();
-                            bool launchLocally = (friendSided || clientSided);
-                            if (launchLocally)
-                            {
-                                projectileSendData.Add(friendProjectileScale);
-                                projectileSendData.Add(Throwable.ProjectileHash);
-                                sendEventData.Add("sendProjectile");
-                                sendEventData.Add(projectileSendData.ToArray());
-                            }
-                            else
-                            {
-                                sendEventData.Add(NetworkSystem.Instance.ServerTimestamp);
-                                sendEventData.Add(0);
-                                sendEventData.Add(projectileSendData.ToArray());
-                            }
-
-
-                            if (showSelf)
-                                LaunchLocalProjectile(position, velocity, projectileSource, index, true, color32, friendSided ? friendProjectileScale : 1, Throwable.ProjectileHash, VRRig.LocalRig);
-                            if (!clientSided && NetworkSystem.Instance.InRoom)
-                            {
-                                PhotonNetwork.RaiseEvent(friendSided ? FriendManager.FriendByte : (byte)3, sendEventData.ToArray(), options, SendOptions.SendReliable);
-                                RPCProtection();
-                            }
+                        List<object> sendEventData = new List<object>();
+                        if (friendSided)
+                        {
+                            projectileSendData.Add(friendProjectileScale);
+                            projectileSendData.Add(Throwable.ProjectileHash);
+                            sendEventData.Add("sendProjectile");
+                            sendEventData.Add(projectileSendData.ToArray());
                         }
+                        else
+                        {
+                            sendEventData.Add(NetworkSystem.Instance.ServerTimestamp);
+                            sendEventData.Add(0);
+                            sendEventData.Add(projectileSendData.ToArray());
+                            velocity = Vector3.ClampMagnitude(velocity, 10000f);
+                        }
+
+                        if (NetworkSystem.Instance.InRoom)
+                        {
+                            PhotonNetwork.RaiseEvent(friendSided ? FriendManager.FriendByte : Constants.Network.ROOM_SYSTEM, sendEventData.ToArray(), options, SendOptions.SendReliable);
+                            SendSerialize(VRRig.LocalRig.GetPhotonView());
+                            RPCProtection();
+                        }
+                        if (!NetworkSystem.Instance.InRoom || clientSided || friendSided)
+                            LaunchLocalProjectile(position, velocity, (byte)ToProjectileSource(hand), index, true, color32, friendSided ? friendProjectileScale : 1, Throwable.ProjectileHash, VRRig.LocalRig);
                     }
                 }
-                if (projDebounceType > 0f)
-                    projDebounce = Time.time + projDebounceType;
             }
             catch (Exception e) { LogManager.LogError($"Projectile error: {e.Message}. Full exception:\n{e}"); }
         }
 
-        public static void BetaFireImpact(Vector3 position, Color color)
+        public static Coroutine ProjectileWatcherCoroutine;
+        static int projectileFrameSent;
+        static IEnumerator ProjectileWatcher()
         {
-            if (Time.time > projDebounce)
+            while (Time.frameCount < projectileFrameSent + 5)
+                yield return null;
+
+            UpdateNetworkedProjectile();
+            ProjectileWatcherCoroutine = null;
+        }
+
+        public static void BetaFireImpact(Vector3 position, Color color = default)
+        {
+            if (CanCallNow(FXType.Impact))
             {
+                if (color == default)
+                    color = CalculateProjectileColor();
                 object[] impactSendData = new object[6];
                 impactSendData[0] = position;
                 impactSendData[1] = color.r;
@@ -381,212 +543,89 @@ namespace Seralyth.Mods
                 sendEventData[0] = PhotonNetwork.ServerTimestamp;
                 sendEventData[1] = (byte)1;
                 sendEventData[2] = impactSendData;
-                PhotonNetwork.RaiseEvent(3, sendEventData, new RaiseEventOptions { Receivers = ReceiverGroup.All }, SendOptions.SendUnreliable);
-
-                if (projDebounceType > 0f)
-                    projDebounce = Time.time + 0.1f;
+                PhotonNetwork.RaiseEvent(Constants.Network.ROOM_SYSTEM, sendEventData, new RaiseEventOptions { Receivers = ReceiverGroup.All }, SendOptions.SendUnreliable);
+                RPCProtection();
             }
         }
 
-        public static int projMode;
-        public static void ChangeProjectile(bool positive = true)
+        public static void BetaSnowballImpact(NetPlayer Target)
         {
-            string[] shortProjectileNames = {
-                "Snowball",
-                "Growing Snowball",
-                "Water Balloon",
-                "Lava Rock",
-                "Present",
-                "Science Candy",
-                "Fish Food",
-                "Apple",
-                "Candy Corn",
-                "Voting Rock",
-                "Book",
-                "Coin",
-                "Egg",
-                "Ice Cream",
-                "Hot Dog",
-                "Fireworks",
-                "Paper",
-                "Ice Cream Scoop",
-                "Chips",
-                "Salsa",
-                "Apple Pie",
-                "Mashed Potatoes",
-                "Berry Pie",
-                "Layer Dip",
-                "Pumpkin Pie",
-                "Stuffing",
-                "Corn",
-                "Turkey Leg",
-                "Football",
-                "Popcorn Ball",
-                "Plate",
-                "Stick",
-                "Walnut",
-                "Hot Cocoa",
-                "Slingshot",
-                "Pillow",
-                "Cake",
-                "Balloon Animal",
-                "Energy Wafer"
-            };
+            if (RoomSystem.callbackInstance.roomSettings.PlayerEffectLimiter.CanCallNow())
+            {
+                object[] playerEffectData = new object[6];
+                playerEffectData[0] = Target.ActorNumber;
+                playerEffectData[1] = 0;
 
-            if (positive)
-                projMode++;
-            else
-                projMode--;
+                object[] sendEventData = new object[3];
+                sendEventData[0] = NetworkSystem.Instance.ServerTimestamp;
+                sendEventData[1] = (byte)6;
+                sendEventData[2] = playerEffectData;
 
-            projMode %= shortProjectileNames.Length;
-            if (projMode < 0)
-                projMode = shortProjectileNames.Length - 1;
+                PhotonNetwork.RaiseEvent(Constants.Network.ROOM_SYSTEM, sendEventData, new RaiseEventOptions { Receivers = ReceiverGroup.All }, SendOptions.SendUnreliable);
+                RPCProtection();
+            }
 
-            Buttons.GetIndex("Change Projectile").overlapText = "Change Projectile <color=grey>[</color><color=green>" + shortProjectileNames[projMode] + "</color><color=grey>]</color>";
         }
 
-        public static int snowballIndex;
-        public static void ChangeGrowingProjectile(bool positive = true)
+        private static int _projMode;
+        public static int ProjectileMode
         {
-            string[] shortProjectileNames = {
-                "Growing Snowball",
-                "Mashed Potatoes",
-                "Stuffing"
-            };
-
-            string[] longProjectileNames =
+            get
             {
-                "GrowingSnowball",
-                "GrowingMashedPotato",
-                "GrowingStuffing"
-            };
+                ButtonInfo random = Buttons.GetIndex("Random Projectile");
+                if (random != null && random.enabled)
+                    return Random.Range(0, GetAll()?.Count ?? 1);
 
+                return _projMode;
+            }
+            set => _projMode = value;
+        }
+        public static void ChangeProjectile(bool positive = true)
+        {
+            string[] projectileNames = GetAll()?.Select(e => e.Name).ToArray() ?? Array.Empty<string>();
+            if (projectileNames.Length == 0)
+                return;
             if (positive)
-                snowballIndex++;
+                ProjectileMode++;
             else
-                snowballIndex--;
+                ProjectileMode--;
 
-            snowballIndex %= shortProjectileNames.Length;
-            if (snowballIndex < 0)
-                snowballIndex = shortProjectileNames.Length - 1;
+            ProjectileMode %= projectileNames.Length;
+            if (ProjectileMode < 0)
+                ProjectileMode = projectileNames.Length - 1;
 
-            Buttons.GetIndex("Change Growing Projectile").overlapText = "Change Growing Projectile <color=grey>[</color><color=green>" + shortProjectileNames[snowballIndex] + "</color><color=grey>]</color>";
-            SnowballName = longProjectileNames[snowballIndex];
+            Buttons.GetIndex("Change Projectile").overlapText = "Change Projectile <color=grey>[</color><color=green>" + projectileNames[ProjectileMode] + "</color><color=grey>]</color>";
         }
 
         public static int targetProjectileIndex;
-        public static void ChangeProjectileIndex(bool positive = true)
-        {
-            if (positive)
-                targetProjectileIndex++;
-            else
-                targetProjectileIndex--;
-
-            targetProjectileIndex %= 16;
-            if (targetProjectileIndex < 0)
-                targetProjectileIndex = 15;
-
-            Buttons.GetIndex("Change Projectile Index").overlapText = "Change Projectile Index <color=grey>[</color><color=green>" + (targetProjectileIndex + 1) + "</color><color=grey>]</color>";
-        }
+        public static void ApplyProjectileIndex(int index) => targetProjectileIndex = index;
 
         public static int shootCycle = 1;
-        public static void ChangeShootSpeed(bool positive = true)
-        {
-            float[] ShootStrengthTypes = {
-                9.72f,
-                19.44f,
-                38.88f,
-                200f,
-                1000000f
-            };
-
-            string[] ShootStrengthNames = {
-                "Slow",
-                "Medium",
-                "Fast",
-                "Ultra Fast",
-                "Instant"
-            };
-
-            if (positive)
-                shootCycle++;
-            else
-                shootCycle--;
-
-            shootCycle %= ShootStrengthTypes.Length;
-            if (shootCycle < 0)
-                shootCycle = ShootStrengthTypes.Length - 1;
-
-            ShootStrength = ShootStrengthTypes[shootCycle];
-            Buttons.GetIndex("Change Shoot Speed").overlapText = "Change Shoot Speed <color=grey>[</color><color=green>" + ShootStrengthNames[shootCycle] + "</color><color=grey>]</color>";
-        }
+        public static readonly float[] ShootStrengthTypes = { 9.72f, 19.44f, 38.88f, 200f, 1000000f };
+        public static readonly string[] ShootStrengthNames = { "Slow", "Medium", "Fast", "Ultra Fast", "Instant" };
+        public static void ApplyShootSpeed(int index) => ShootStrength = ShootStrengthTypes[index];
 
         public static int red = 10;
         public static int green = 5;
         public static int blue;
 
-        public static void IncreaseRed(bool positive = true)
-        {
-            if (positive)
-                red++;
-            else
-                red--;
-
-            red %= 11;
-            if (red < 0)
-                red = 10;
-
-            Buttons.GetIndex("RedProj").overlapText = "Red <color=grey>[</color><color=green>" + red + "</color><color=grey>]</color>";
-        }
-
-        public static void IncreaseGreen(bool positive = true)
-        {
-            if (positive)
-                green++;
-            else
-                green--;
-
-            green %= 11;
-            if (green < 0)
-                green = 10;
-
-            Buttons.GetIndex("GreenProj").overlapText = "Green <color=grey>[</color><color=green>" + green + "</color><color=grey>]</color>";
-        }
-
-        public static void IncreaseBlue(bool positive = true)
-        {
-            if (positive)
-                blue++;
-            else
-                blue--;
-
-            blue %= 11;
-            if (blue < 0)
-                blue = 10;
-
-            Buttons.GetIndex("BlueProj").overlapText = "Blue <color=grey>[</color><color=green>" + blue + "</color><color=grey>]</color>";
-        }
-
+        public static void ApplyRed(int index) => red = index;
+        public static void ApplyGreen(int index) => green = index;
+        public static void ApplyBlue(int index) => blue = index;
         public static float projDebounce;
-        public static float projDebounceType = 0.8f;
-        public static int projDebounceIndex = 2;
-        public static void ChangeProjectileDelay(bool positive = true, bool fromMenu = false)
+        public static float projDebounceType = -1f;
+
+        public static int projDebounceIndex = -1;
+        public static void ApplyProjectileDelay(int index)
         {
-            if (positive)
-                projDebounceIndex++;
-            else
-                projDebounceIndex--;
-
-            projDebounceIndex %= 21;
-            if (projDebounceIndex < 0)
-                projDebounceIndex = 20;
-
-            if (projDebounceIndex < 8 && fromMenu && (!Buttons.GetIndex("Friend Sided Projectiles").enabled || !Buttons.GetIndex("Client Sided Projectiles").enabled))
-                NotificationManager.SendNotification("<color=grey>[</color><color=red>WARNING</color><color=grey>]</color> Using a projectile delay lower than 0.8 could get you banned. Use at your own caution.", 5000);
-
-            projDebounceType = projDebounceIndex / 20f;
-            Overpowered.SnowballSpawnDelay = Mathf.Max(projDebounceType, 0.1f);
-            Buttons.GetIndex("Change Projectile Delay").overlapText = "Change Projectile Delay <color=grey>[</color><color=green>" + projDebounceType + "</color><color=grey>]</color>";
+            projDebounceIndex = index;
+            projDebounceType = index == -1 ? -1f : index / 20f;
+        }
+        public static string DisplayProjectileDelay(int index) => index == -1 ? "Default" : (index / 20f).ToString();
+        public static void ProjectileDelayWarning(bool positive)
+        {
+            if (projDebounceType != -1f && (!Buttons.GetIndex("Friend Sided Projectiles").enabled || !Buttons.GetIndex("Client Sided Projectiles").enabled))
+                NotificationManager.SendNotification($"<color=grey>[</color><color=red>WARNING</color><color=grey>]</color> Using a projectile delay thats not the default may not work and have the possibility of getting you banned. Use at your own caution.", 5000);
         }
 
         public static Color CalculateProjectileColor()
@@ -630,10 +669,66 @@ namespace Seralyth.Mods
             return new Color32(r, g, b, 255);
         }
 
+        private static int archiveIncrement;
+        public static int GetProjectileIncrement(Vector3 Position, Vector3 Velocity, float Scale)
+        {
+            try
+            {
+                GameObject SlingshotProjectileGameObject = new GameObject("SlingshotProjectileHolder");
+                SlingshotProjectile SlingshotProjectile = SlingshotProjectileGameObject.AddComponent<SlingshotProjectile>();
+
+                int Data = ProjectileTracker.AddAndIncrementLocalProjectile(SlingshotProjectile, Velocity, Position, Scale);
+                archiveIncrement = Data;
+
+                Object.Destroy(SlingshotProjectileGameObject);
+                return Data;
+            }
+            catch
+            {
+                LogManager.Log("Falling back to archiveIncrement");
+
+                archiveIncrement++;
+                return archiveIncrement;
+            }
+        }
+
+        public static void DisableSnowballImpactEffect()
+        {
+            if (NetworkSystem.Instance.InRoom && RoomSystem.callbackInstance.roomSettings.PlayerEffectLimiter.CanCallNow())
+            {
+                object[] playerEffectData = new object[6];
+                playerEffectData[0] = -1;
+                playerEffectData[1] = -1;
+
+                object[] sendEventData = new object[3];
+                sendEventData[0] = NetworkSystem.Instance.ServerTimestamp;
+                sendEventData[1] = (byte)6;
+                sendEventData[2] = playerEffectData;
+
+                PhotonNetwork.RaiseEvent(Constants.Network.ROOM_SYSTEM, sendEventData, new RaiseEventOptions { Receivers = ReceiverGroup.All }, SendOptions.SendUnreliable);
+
+                RPCProtection();
+            }
+        }
+
+        public static int _snowballSize = 5;
+        public static int SnowballSize
+        {
+            get
+            {
+                if (Buttons.GetIndex("Random Growing Snowball Size").enabled)
+                    return Random.Range(0, 5);
+                return _snowballSize;
+            }
+            set => _snowballSize = value;
+        }
+        public static void ApplySnowballSize(int index) => SnowballSize = index;
+
+        public static int snowballMultiplicationFactor = 1;
+        public static void ApplySnowballMultiplicationFactor(int index) => snowballMultiplicationFactor = index;
+
         public static void ProjectileSpam()
         {
-            int projIndex = projMode * 2;
-
             bool fireLeft = (Buttons.GetIndex("Left Handed Projectiles").enabled || Buttons.GetIndex("Both Handed Projectiles").enabled) && leftGrab;
             bool fireRight = rightGrab || Mouse.current.leftButton.isPressed;
 
@@ -645,11 +740,8 @@ namespace Seralyth.Mods
 
             if (fireLeft || fireRight)
             {
-                if (Buttons.GetIndex("Random Projectile").enabled)
-                    projIndex = Random.Range(0, ProjectileObjectNames.Length);
-                string projectilename = ProjectileObjectNames[projIndex];
 
-                Transform[] hands = new Transform[] { GorillaTagger.Instance.leftHandTransform, GorillaTagger.Instance.rightHandTransform };
+                Transform[] hands = new Transform[] { VRRig.LocalRig.leftHandTransform, VRRig.LocalRig.rightHandTransform };
                 bool[] fireHands = new bool[] { fireLeft, fireRight };
 
                 for (int i = 0; i < 2; i++)
@@ -675,46 +767,19 @@ namespace Seralyth.Mods
 
                     if (Buttons.GetIndex("Random Direction").enabled)
                         charvel = RandomVector3(100f);
-                    if (Buttons.GetIndex("Above Players").enabled)
-                    {
-                        VRRig targetRig = GetTargetPlayer();
-                        startpos = targetRig.transform.position + Vector3.up;
-                    }
-                    if (Buttons.GetIndex("Rain Projectiles").enabled)
-                    {
-                        startpos = GorillaTagger.Instance.headCollider.transform.position + new Vector3(Random.Range(-2f, 2f), 2f, Random.Range(-2f, 2f));
-                        charvel = Vector3.zero;
-                    }
-                    if (Buttons.GetIndex("Projectile Aura").enabled)
-                    {
-                        float time = Time.frameCount;
-                        startpos = GorillaTagger.Instance.headCollider.transform.position + new Vector3(MathF.Cos(time / 20), 2, MathF.Sin(time / 20));
-                    }
-                    if (Buttons.GetIndex("True Projectile Aura").enabled)
-                    {
-                        startpos = GorillaTagger.Instance.headCollider.transform.position + RandomVector3();
-                        charvel = RandomVector3(10f);
-                    }
-                    if (Buttons.GetIndex("Projectile Fountain").enabled)
-                    {
-                        startpos = GorillaTagger.Instance.headCollider.transform.position + new Vector3(0, 1, 0);
-                        charvel = new Vector3(Random.Range(-10, 10), 15, Random.Range(-10, 10));
-                    }
 
                     if (Buttons.GetIndex("Include Hand Velocity").enabled)
                         charvel = hands[i] == GorillaTagger.Instance.rightHandTransform
                             ? GTPlayer.Instance.RightHand.velocityTracker.GetAverageVelocity(true, 0)
                             : GTPlayer.Instance.LeftHand.velocityTracker.GetAverageVelocity(true, 0);
 
-                    BetaFireProjectile(projectilename, startpos, charvel, CalculateProjectileColor());
+                    SendProjectile(GetPreferredProjectileEntry(), startpos, charvel, CalculateProjectileColor(), null, Buttons.GetIndex("Alternate Projectile Hand").enabled ? (Time.frameCount % 2 == 0) ? ThrowableHand.Left : ThrowableHand.Right : ThrowableHand.Dynamic);
                 }
             }
         }
 
         public static void ProjectileGun()
         {
-            int projIndex = projMode * 2;
-
             if (GetGunInput(false))
             {
                 var GunData = RenderGun();
@@ -722,13 +787,8 @@ namespace Seralyth.Mods
 
                 if (GetGunInput(true))
                 {
-                    if (Buttons.GetIndex("Random Projectile").enabled)
-                        projIndex = Random.Range(0, ProjectileObjectNames.Length);
-
-                    string projectilename = ProjectileObjectNames[projIndex];
-
                     Vector3 startpos = NewPointer.transform.position + Vector3.up;
-                    Vector3 charvel = Vector3.up * 30f;
+                    Vector3 charvel = Vector3.zero;
 
                     if (Buttons.GetIndex("Shoot Projectiles").enabled)
                     {
@@ -743,58 +803,18 @@ namespace Seralyth.Mods
                         }
                     }
 
-                    if (Buttons.GetIndex("Random Direction").enabled)
-                        charvel = RandomVector3(100f);
-
-                    if (Buttons.GetIndex("Above Players").enabled)
-                    {
-                        VRRig targetRig = GetTargetPlayer();
-                        startpos = targetRig.transform.position + Vector3.up;
-                    }
-
-                    if (Buttons.GetIndex("Rain Projectiles").enabled)
-                    {
-                        startpos = GorillaTagger.Instance.headCollider.transform.position + new Vector3(Random.Range(-2f, 2f), 2f, Random.Range(-2f, 2f));
-                        charvel = Vector3.zero;
-                    }
-
-                    if (Buttons.GetIndex("Projectile Aura").enabled)
-                    {
-                        float time = Time.frameCount;
-                        startpos = GorillaTagger.Instance.headCollider.transform.position + new Vector3(MathF.Cos(time / 20), 2, MathF.Sin(time / 20));
-                    }
-
-                    if (Buttons.GetIndex("True Projectile Aura").enabled)
-                    {
-                        startpos = GorillaTagger.Instance.headCollider.transform.position + RandomVector3();
-                        charvel = RandomVector3(10f);
-                    }
-
-                    if (Buttons.GetIndex("Projectile Fountain").enabled)
-                    {
-                        startpos = GorillaTagger.Instance.headCollider.transform.position + new Vector3(0, 1, 0);
-                        charvel = new Vector3(Random.Range(-10, 10), 15, Random.Range(-10, 10));
-                    }
-
                     if (Buttons.GetIndex("Include Hand Velocity").enabled)
                         charvel = GTPlayer.Instance.RightHand.velocityTracker.GetAverageVelocity(true, 0);
 
-                    BetaFireProjectile(projectilename, startpos, charvel, CalculateProjectileColor());
+                    SendProjectile(GetPreferredProjectileEntry(), startpos, charvel, CalculateProjectileColor());
                 }
             }
         }
 
         public static void LazerSpam()
         {
-            int projIndex = projMode * 2;
-
             if (rightGrab || Mouse.current.leftButton.isPressed)
             {
-                if (Buttons.GetIndex("Random Projectile").enabled)
-                    projIndex = Random.Range(0, ProjectileObjectNames.Length);
-
-                string projectilename = ProjectileObjectNames[projIndex];
-
                 Vector3 startpos = GorillaTagger.Instance.headCollider.transform.position;
                 Vector3 charvel = GorillaTagger.Instance.headCollider.transform.forward * 30f;
 
@@ -811,43 +831,10 @@ namespace Seralyth.Mods
                     }
                 }
 
-                if (Buttons.GetIndex("Random Direction").enabled)
-                    charvel = RandomVector3(100f);
-
-                if (Buttons.GetIndex("Above Players").enabled)
-                {
-                    VRRig targetRig = GetTargetPlayer();
-                    startpos = targetRig.transform.position + Vector3.up;
-                }
-
-                if (Buttons.GetIndex("Rain Projectiles").enabled)
-                {
-                    startpos = GorillaTagger.Instance.headCollider.transform.position + new Vector3(Random.Range(-2f, 2f), 2f, Random.Range(-2f, 2f));
-                    charvel = Vector3.zero;
-                }
-
-                if (Buttons.GetIndex("Projectile Aura").enabled)
-                {
-                    float time = Time.frameCount;
-                    startpos = GorillaTagger.Instance.headCollider.transform.position + new Vector3(MathF.Cos(time / 20), 2, MathF.Sin(time / 20));
-                }
-
-                if (Buttons.GetIndex("True Projectile Aura").enabled)
-                {
-                    startpos = GorillaTagger.Instance.headCollider.transform.position + RandomVector3();
-                    charvel = RandomVector3(10f);
-                }
-
-                if (Buttons.GetIndex("Projectile Fountain").enabled)
-                {
-                    startpos = GorillaTagger.Instance.headCollider.transform.position + new Vector3(0, 1, 0);
-                    charvel = new Vector3(Random.Range(-10, 10), 15, Random.Range(-10, 10));
-                }
-
                 if (Buttons.GetIndex("Include Hand Velocity").enabled)
                     charvel = GTPlayer.Instance.RightHand.velocityTracker.GetAverageVelocity(true, 0);
 
-                BetaFireProjectile(projectilename, startpos, charvel, CalculateProjectileColor());
+                SendProjectile(GetPreferredProjectileEntry(), startpos, charvel, CalculateProjectileColor());
             }
         }
 
@@ -860,53 +847,13 @@ namespace Seralyth.Mods
 
                 if (gunLocked && lockTarget != null)
                 {
-                    int projIndex = projMode * 2;
-
-                    if (Buttons.GetIndex("Random Projectile").enabled)
-                        projIndex = Random.Range(0, ProjectileObjectNames.Length);
-
-                    string projectilename = ProjectileObjectNames[projIndex];
-
                     Vector3 startpos = lockTarget.rightHandTransform.position;
                     Vector3 charvel = Vector3.zero;
 
                     if (Buttons.GetIndex("Shoot Projectiles").enabled)
                         charvel = lockTarget.rightHandTransform.transform.forward * ShootStrength;
 
-                    if (Buttons.GetIndex("Random Direction").enabled)
-                        charvel = new Vector3(Random.Range(-33, 33), Random.Range(-33, 33), Random.Range(-33, 33));
-
-                    if (Buttons.GetIndex("Above Players").enabled)
-                    {
-                        VRRig targetRig = GetTargetPlayer();
-                        startpos = targetRig.transform.position + Vector3.up;
-                    }
-
-                    if (Buttons.GetIndex("Rain Projectiles").enabled)
-                    {
-                        startpos = lockTarget.headMesh.transform.position + new Vector3(Random.Range(-3f, 3f), 3f, Random.Range(-3f, 3f));
-                        charvel = Vector3.zero;
-                    }
-
-                    if (Buttons.GetIndex("Projectile Aura").enabled)
-                    {
-                        float time = Time.frameCount;
-                        startpos = lockTarget.headMesh.transform.position + new Vector3(MathF.Cos(time / 20), 2, MathF.Sin(time / 20));
-                    }
-
-                    if (Buttons.GetIndex("True Projectile Aura").enabled)
-                    {
-                        startpos = GorillaTagger.Instance.headCollider.transform.position + RandomVector3();
-                        charvel = RandomVector3(10f);
-                    }
-
-                    if (Buttons.GetIndex("Projectile Fountain").enabled)
-                    {
-                        startpos = lockTarget.headMesh.transform.position + new Vector3(0, 1, 0);
-                        charvel = new Vector3(Random.Range(-10, 10), -15, Random.Range(-10, 10));
-                    }
-
-                    BetaFireProjectile(projectilename, startpos, charvel, CalculateProjectileColor());
+                    SendProjectile(GetPreferredProjectileEntry(), startpos, charvel, CalculateProjectileColor());
                 }
                 if (GetGunInput(true))
                 {
@@ -921,101 +868,49 @@ namespace Seralyth.Mods
             else
             {
                 if (gunLocked)
-                {
                     gunLocked = false;
-                    VRRig.LocalRig.enabled = true;
-                }
             }
         }
 
         public static void ImpactSpam()
         {
-            if ((rightGrab || Mouse.current.leftButton.isPressed) && Time.time > projDebounce)
-            {
-                Vector3 startpos = GorillaTagger.Instance.rightHandTransform.position;
-
-                if (Buttons.GetIndex("Shoot Projectiles").enabled)
-                {
-                    Physics.Raycast(GorillaTagger.Instance.rightHandTransform.position, GetGunDirection(GorillaTagger.Instance.rightHandTransform), out var Ray, 512f, NoInvisLayerMask());
-                    if (Mouse.current.leftButton.isPressed)
-                    {
-                        Ray ray = TPC.ScreenPointToRay(Mouse.current.position.ReadValue());
-                        Physics.Raycast(ray, out Ray, 512f, NoInvisLayerMask());
-                    }
-                    startpos = Ray.point;
-                }
-
-                if (Buttons.GetIndex("Above Players").enabled)
-                {
-                    VRRig targetRig = GetTargetPlayer();
-                    startpos = targetRig.transform.position + Vector3.up;
-                }
-
-                if (Buttons.GetIndex("Rain Projectiles").enabled)
-                    startpos = GorillaTagger.Instance.headCollider.transform.position + new Vector3(Random.Range(-3f, 3f), 3f, Random.Range(-3f, 3f));
-
-                if (Buttons.GetIndex("Projectile Aura").enabled)
-                {
-                    float time = Time.frameCount;
-                    startpos = GorillaTagger.Instance.headCollider.transform.position + new Vector3(MathF.Cos(time / 20), 2, MathF.Sin(time / 20));
-                }
-
-                if (Buttons.GetIndex("True Projectile Aura").enabled)
-                {
-                    startpos = GorillaTagger.Instance.headCollider.transform.position + RandomVector3();
-                }
-
-                if (Buttons.GetIndex("Projectile Fountain").enabled)
-                    startpos = GorillaTagger.Instance.headCollider.transform.position + new Vector3(0, 1, 0);
-
-                BetaFireImpact(startpos, CalculateProjectileColor());
-                RPCProtection();
-
-                if (projDebounceType > 0f)
-                    projDebounce = Time.time + projDebounceType + 0.05f;
-            }
+            if (rightGrab || Mouse.current.leftButton.isPressed)
+                BetaFireImpact(GorillaTagger.Instance.rightHandTransform.position);
         }
 
-        private static readonly Dictionary<bool, bool> previousGripHeld = new Dictionary<bool, bool>();
-        private static void HandleGrabProjectile(bool leftHand)
+        public static void ImpactOrbit()
         {
-            SnowballMaker snowballMaker = leftHand ? SnowballMaker.leftHandInstance : SnowballMaker.rightHandInstance;
-            bool gripHeld = leftHand ? leftGrab : rightGrab;
-            previousGripHeld.TryGetValue(leftHand, out bool lastGripHeld);
-
-            if (gripHeld && !lastGripHeld)
-            {
-                int projIndex = projMode * 2;
-                if (Buttons.GetIndex("Random Projectile").enabled)
-                    projIndex = Random.Range(0, ProjectileObjectNames.Length / 2) * 2;
-
-                SnowballThrowable snowballThrowable = GetProjectile(ProjectileObjectNames[projIndex + (leftHand ? 0 : 1)]);
-                if (!snowballThrowable.gameObject.activeSelf)
-                {
-                    snowballThrowable.SetSnowballActiveLocal(true);
-                    snowballThrowable.velocityEstimator = snowballMaker.velocityEstimator;
-
-                    Transform handTransform = snowballMaker.handTransform;
-                    snowballThrowable.transform.position = handTransform.TransformPoint(snowballThrowable.SpawnOffset.pos);
-                    snowballThrowable.transform.rotation = handTransform.rotation * snowballThrowable.SpawnOffset.rot;
-
-                    Color TargetProjectileColor = CalculateProjectileColor();
-                    VRRig.LocalRig.SetThrowableProjectileColor(true, CalculateProjectileColor());
-
-                    bool wasProjectileRandomized = snowballThrowable.randomizeColor;
-                    snowballThrowable.randomizeColor = true;
-                    snowballThrowable.ApplyColor(TargetProjectileColor);
-                    snowballThrowable.randomizeColor = wasProjectileRandomized;
-                }
-            }
-
-            previousGripHeld[leftHand] = gripHeld;
+            if (rightGrab || Mouse.current.leftButton.isPressed)
+                BetaFireImpact(GorillaTagger.Instance.headCollider.transform.position + new Vector3(MathF.Cos(Time.frameCount / 30f), 2f, MathF.Sin(Time.frameCount / 30f)));
         }
 
+
+        public static readonly Dictionary<bool, bool> previousGripHeld = new Dictionary<bool, bool>();
         public static void GrabProjectile()
         {
-            HandleGrabProjectile(true);
-            HandleGrabProjectile(false);
+            foreach (bool leftHand in new[] { true, false })
+            {
+                bool gripHeld = leftHand ? leftGrab : rightGrab;
+
+                bool wasHeld = previousGripHeld.TryGetValue(leftHand, out var prev) && prev;
+
+                bool justPressed = gripHeld && !wasHeld;
+
+                previousGripHeld[leftHand] = gripHeld;
+
+                if (!justPressed) continue;
+
+                var entry = GetPreferredProjectileEntry();
+                SnowballThrowable throwable = leftHand ? entry?.ThrowableLeft : entry?.ThrowableRight;
+                if (throwable == null)
+                {
+                    LogManager.LogError("Throwable is null on " + (leftHand ? "left" : "right") + " hand for projectile: " + entry?.Name);
+                    continue;
+                }
+
+                if (!throwable.gameObject.activeSelf)
+                    throwable.SetSnowballActiveLocal(true);
+            }
         }
 
         public static void Urine()
@@ -1025,7 +920,7 @@ namespace Seralyth.Mods
                 Vector3 startpos = GorillaTagger.Instance.bodyCollider.transform.position + new Vector3(0f, -0.15f, 0f);
                 Vector3 charvel = GorillaTagger.Instance.bodyCollider.transform.forward * 8.33f;
 
-                BetaFireProjectile("ScienceCandyLeftAnchor", startpos, charvel, Color.yellow);
+                SendProjectile(FindProjectile("Science Candy"), startpos, charvel, Color.yellow);
             }
         }
 
@@ -1036,7 +931,7 @@ namespace Seralyth.Mods
                 Vector3 startpos = GorillaTagger.Instance.bodyCollider.transform.position + new Vector3(0f, -0.3f, 0f);
                 Vector3 charvel = Vector3.zero;
 
-                BetaFireProjectile("FishFoodLeftAnchor", startpos, charvel, Color.brown);
+                SendProjectile(FindProjectile("Fish Food"), startpos, charvel, Color.brown);
             }
         }
 
@@ -1047,7 +942,7 @@ namespace Seralyth.Mods
                 Vector3 startpos = GorillaTagger.Instance.bodyCollider.transform.position + new Vector3(0f, -0.3f, 0f);
                 Vector3 charvel = Vector3.zero;
 
-                BetaFireProjectile("IceCreamScoopRightAnchor", startpos, charvel, Color.red);
+                SendProjectile(FindProjectile("Ice Cream Scoop"), startpos, charvel, Color.red);
             }
         }
 
@@ -1058,7 +953,7 @@ namespace Seralyth.Mods
                 Vector3 startpos = GorillaTagger.Instance.bodyCollider.transform.position + new Vector3(0f, -0.15f, 0f);
                 Vector3 charvel = GorillaTagger.Instance.bodyCollider.transform.forward * 8.33f;
 
-                BetaFireProjectile("ScienceCandyLeftAnchor", startpos, charvel, Color.ghostWhite);
+                SendProjectile(FindProjectile("Science Candy"), startpos, charvel, Color.ghostWhite);
             }
         }
 
@@ -1069,7 +964,7 @@ namespace Seralyth.Mods
                 Vector3 startpos = GorillaTagger.Instance.headCollider.transform.position + GorillaTagger.Instance.headCollider.transform.forward * 0.1f + GorillaTagger.Instance.headCollider.transform.up * -0.15f;
                 Vector3 charvel = GorillaTagger.Instance.headCollider.transform.forward * 8.33f;
 
-                BetaFireProjectile("FishFoodLeftAnchor", startpos, charvel, Color.green);
+                SendProjectile(FindProjectile("Fish Food"), startpos, charvel, Color.green);
             }
         }
 
@@ -1080,7 +975,7 @@ namespace Seralyth.Mods
                 Vector3 startpos = GorillaTagger.Instance.headCollider.transform.position + GorillaTagger.Instance.headCollider.transform.forward * 0.1f + GorillaTagger.Instance.headCollider.transform.up * -0.15f;
                 Vector3 charvel = GorillaTagger.Instance.headCollider.transform.forward * 8.33f;
 
-                BetaFireProjectile("WaterBalloonLeftAnchor", startpos, charvel, Color.cyan);
+                SendProjectile(FindProjectile("Water Balloon"), startpos, charvel, Color.cyan);
             }
         }
 
@@ -1091,7 +986,7 @@ namespace Seralyth.Mods
                 Vector3 startpos = GorillaTagger.Instance.headCollider.transform.position;
                 Vector3 charvel = GorillaTagger.Instance.headCollider.transform.forward * 30f;
 
-                BetaFireProjectile("Walnut_Anchor_Right", startpos, charvel, Color.red);
+                SendProjectile(FindProjectile("Walnut"), startpos, charvel, Color.red);
             }
         }
 
@@ -1107,7 +1002,7 @@ namespace Seralyth.Mods
                     Vector3 startpos = lockTarget.transform.position + new Vector3(0f, -0.4f, 0f) + lockTarget.transform.forward * 0.2f;
                     Vector3 charvel = lockTarget.transform.forward * 8.33f;
 
-                    BetaFireProjectile("ScienceCandyLeftAnchor", startpos, charvel, Color.yellow);
+                    SendProjectile(FindProjectile("Science Candy"), startpos, charvel, Color.yellow);
                 }
                 if (GetGunInput(true))
                 {
@@ -1141,7 +1036,7 @@ namespace Seralyth.Mods
                     Vector3 startpos = lockTarget.transform.position + new Vector3(0f, -0.65f, 0f);
                     Vector3 charvel = Vector3.zero;
 
-                    BetaFireProjectile("FishFoodLeftAnchor", startpos, charvel, Color.brown);
+                    SendProjectile(FindProjectile("Fish Food"), startpos, charvel, Color.brown);
                 }
                 if (GetGunInput(true))
                 {
@@ -1175,7 +1070,7 @@ namespace Seralyth.Mods
                     Vector3 startpos = lockTarget.transform.position + new Vector3(0f, -0.65f, 0f);
                     Vector3 charvel = Vector3.zero;
 
-                    BetaFireProjectile("IceCreamScoopRightAnchor", startpos, charvel, Color.red);
+                    SendProjectile(FindProjectile("Ice Cream"), startpos, charvel, Color.red);
                 }
                 if (GetGunInput(true))
                 {
@@ -1209,7 +1104,7 @@ namespace Seralyth.Mods
                     Vector3 startpos = lockTarget.transform.position + new Vector3(0f, -0.4f, 0f) + lockTarget.transform.forward * 0.2f;
                     Vector3 charvel = lockTarget.transform.forward * 8.33f;
 
-                    BetaFireProjectile("ScienceCandyLeftAnchor", startpos, charvel, Color.ghostWhite);
+                    SendProjectile(FindProjectile("Science Candy"), startpos, charvel, Color.ghostWhite);
                 }
                 if (GetGunInput(true))
                 {
@@ -1243,7 +1138,7 @@ namespace Seralyth.Mods
                     Vector3 startpos = lockTarget.headMesh.transform.position + lockTarget.headMesh.transform.forward * 0.4f + lockTarget.headMesh.transform.up * -0.05f;
                     Vector3 charvel = lockTarget.headMesh.transform.forward * 8.33f;
 
-                    BetaFireProjectile("FishFoodLeftAnchor", startpos, charvel, Color.green);
+                    SendProjectile(FindProjectile("Fish Food"), startpos, charvel, Color.green);
                 }
                 if (GetGunInput(true))
                 {
@@ -1277,7 +1172,7 @@ namespace Seralyth.Mods
                     Vector3 startpos = lockTarget.headMesh.transform.position + lockTarget.headMesh.transform.forward * 0.4f + lockTarget.headMesh.transform.up * -0.05f;
                     Vector3 charvel = lockTarget.headMesh.transform.forward * 8.33f;
 
-                    BetaFireProjectile("WaterBalloonLeftAnchor", startpos, charvel, Color.cyan);
+                    SendProjectile(FindProjectile("Water Balloon"), startpos, charvel, Color.cyan);
                 }
                 if (GetGunInput(true))
                 {
@@ -1311,7 +1206,7 @@ namespace Seralyth.Mods
                     Vector3 startpos = lockTarget.headMesh.transform.position + lockTarget.headMesh.transform.forward * 0.4f + lockTarget.headMesh.transform.up * -0.05f;
                     Vector3 charvel = lockTarget.headMesh.transform.forward * 30f;
 
-                    BetaFireProjectile("Walnut_Anchor_Right", startpos, charvel, Color.red);
+                    SendProjectile(FindProjectile("Walnut"), startpos, charvel, Color.red);
                 }
                 if (GetGunInput(true))
                 {
@@ -1364,9 +1259,9 @@ namespace Seralyth.Mods
         {
             SerializePatch.OverrideSerialization = () =>
             {
-                if (PhotonNetwork.InRoom)
+                if (NetworkSystem.Instance.InRoom)
                 {
-                    MassSerialize(true, new[] { GorillaTagger.Instance.myVRRig.GetView });
+                    MassSerialize(true, new[] { VRRig.LocalRig.GetPhotonView() });
 
                     Vector3 archivePos = VRRig.LocalRig.transform.position;
 
@@ -1375,9 +1270,9 @@ namespace Seralyth.Mods
                         VRRig rig = GetVRRigFromPlayer(Player);
                         VRRig.LocalRig.transform.position = rig.transform.position - Vector3.one * 3f;
 
-                        SendSerialize(GorillaTagger.Instance.myVRRig.GetView, new RaiseEventOptions { TargetActors = new[] { Player.ActorNumber } });
+                        SendSerialize(VRRig.LocalRig.GetPhotonView(), new RaiseEventOptions { TargetActors = new[] { Player.ActorNumber } });
 
-                        BetaFireProjectile("EggLeftHand_Anchor Variant", rig.headMesh.transform.position + new Vector3(0f, 0.1f, 0f), new Vector3(0f, -15f, 0f), Color.black, new RaiseEventOptions { TargetActors = new[] { NetPlayerToPlayer(GetPlayerFromVRRig(rig)).ActorNumber } }, true);
+                        SendProjectile(FindProjectile("Egg"), rig.headMesh.transform.position + new Vector3(0f, 0.1f, 0f), new Vector3(0f, -15f, 0f), Color.black, new RaiseEventOptions { TargetActors = new[] { NetPlayerToPlayer(rig.GetPlayer()).ActorNumber } });
                     }
 
                     RPCProtection();
@@ -1396,7 +1291,7 @@ namespace Seralyth.Mods
         public static void ProjectileBlindPlayer(NetPlayer player)
         {
             VRRig rig = GetVRRigFromPlayer(player);
-            BetaFireProjectile("EggLeftHand_Anchor Variant", rig.headMesh.transform.position + new Vector3(0f, 0.1f, 0f), new Vector3(0f, -15f, 0f), Color.black, new RaiseEventOptions { TargetActors = new[] { NetPlayerToPlayer(GetPlayerFromVRRig(rig)).ActorNumber } });
+            SendProjectile(FindProjectile("Egg"), rig.headMesh.transform.position + new Vector3(0f, 0.1f, 0f), new Vector3(0f, -15f, 0f), Color.black, new RaiseEventOptions { TargetActors = new[] { NetPlayerToPlayer(rig.GetPlayer()).ActorNumber } });
         }
 
         public static void ProjectileBlindPlayer(VRRig player) => ProjectileBlindPlayer(GetPlayerFromVRRig(player));
@@ -1432,9 +1327,9 @@ namespace Seralyth.Mods
         {
             SerializePatch.OverrideSerialization = () =>
             {
-                if (PhotonNetwork.InRoom)
+                if (NetworkSystem.Instance.InRoom)
                 {
-                    MassSerialize(true, new[] { GorillaTagger.Instance.myVRRig.GetView });
+                    MassSerialize(true, new[] { VRRig.LocalRig.GetPhotonView() });
 
                     Vector3 archivePos = VRRig.LocalRig.transform.position;
 
@@ -1443,9 +1338,9 @@ namespace Seralyth.Mods
                         VRRig rig = GetVRRigFromPlayer(Player);
                         VRRig.LocalRig.transform.position = rig.transform.position - Vector3.one * 3f;
 
-                        SendSerialize(GorillaTagger.Instance.myVRRig.GetView, new RaiseEventOptions { TargetActors = new[] { Player.ActorNumber } });
+                        SendSerialize(VRRig.LocalRig.GetPhotonView(), new RaiseEventOptions { TargetActors = new[] { Player.ActorNumber } });
 
-                        BetaFireProjectile("Fireworks_Anchor Variant_Left Hand", rig.headMesh.transform.position + new Vector3(0f, 0.1f, 0f) + rig.headMesh.transform.forward * -0.7f, new Vector3(0f, 15f, 0f), Color.black, new RaiseEventOptions { TargetActors = new[] { NetPlayerToPlayer(GetPlayerFromVRRig(rig)).ActorNumber } }, true);
+                        SendProjectile(FindProjectile("Fireworks"), rig.headMesh.transform.position + new Vector3(0f, 0.1f, 0f) + rig.headMesh.transform.forward * -0.7f, new Vector3(0f, 15f, 0f), Color.black, new RaiseEventOptions { TargetActors = new[] { NetPlayerToPlayer(rig.GetPlayer()).ActorNumber } });
                     }
 
                     RPCProtection();
@@ -1464,9 +1359,625 @@ namespace Seralyth.Mods
         public static void ProjectileLagPlayer(NetPlayer player)
         {
             VRRig rig = GetVRRigFromPlayer(player);
-            BetaFireProjectile("Fireworks_Anchor Variant_Left Hand", rig.headMesh.transform.position + new Vector3(0f, 0.1f, 0f) + rig.headMesh.transform.forward * -0.7f, new Vector3(0f, 15f, 0f), Color.black, new RaiseEventOptions { TargetActors = new[] { NetPlayerToPlayer(GetPlayerFromVRRig(rig)).ActorNumber } });
+            SendProjectile(FindProjectile("Fireworks"), rig.headMesh.transform.position + new Vector3(0f, 0.1f, 0f) + rig.headMesh.transform.forward * -0.7f, new Vector3(0f, 15f, 0f), Color.black, new RaiseEventOptions { TargetActors = new[] { NetPlayerToPlayer(rig.GetPlayer()).ActorNumber } });
         }
 
         public static void ProjectileLagPlayer(VRRig player) => ProjectileLagPlayer(GetPlayerFromVRRig(player));
+
+        public static void ProjectileNukeGun()
+        {
+            if (!GetGunInput(false))
+                return;
+
+            var gunData = RenderGun();
+            GameObject newPointer = gunData.NewPointer;
+
+            if (!GetGunInput(true))
+                return;
+
+            float t = Time.timeSinceLevelLoad;
+
+            Vector3 startPos = newPointer.transform.position + Vector3.up * 50f;
+            Vector3 velocity = Physics.gravity * t;
+            Vector3 position = startPos + 0.5f * Physics.gravity * (t * t);
+
+            SendProjectile(
+                GetPreferredProjectileEntry(),
+                position + RandomVector3(velocity.magnitude * 0.25f).X_Z(),
+                velocity
+            );
+        }
+
+        public static void ProjectileRain()
+        {
+            if (rightTrigger > 0.5f)
+                SendProjectile(GetPreferredProjectileEntry(), VRRig.LocalRig.transform.position + new Vector3(Random.Range(-5f, 5f), 5f, Random.Range(-5f, 5f)), Vector3.zero);
+        }
+
+        public static void ProjectileHail()
+        {
+            if (rightTrigger > 0.5f)
+                SendProjectile(GetPreferredProjectileEntry(), VRRig.LocalRig.transform.position + new Vector3(Random.Range(-5f, 5f), 5f, Random.Range(-5f, 5f)), new Vector3(0f, -50f, 0f));
+        }
+
+        public static void ProjectileFountain()
+        {
+            if (rightTrigger > 0.5f)
+                SendProjectile(GetPreferredProjectileEntry(), VRRig.LocalRig.transform.position + Vector3.up, new Vector3(Random.Range(-15f, 15f), Random.Range(20f, 25f), Random.Range(-15f, 15f)));
+        }
+
+        public static GameObject FountainObject;
+        public static void ProjectilePositionalFountain()
+        {
+            if (rightGrab)
+            {
+                if (FountainObject == null)
+                {
+                    FountainObject = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                    Object.Destroy(FountainObject.GetComponent<SphereCollider>());
+                    FountainObject.transform.localScale = new Vector3(0.2f, 0.2f, 0.2f);
+                }
+                FountainObject.transform.position = GorillaTagger.Instance.rightHandTransform.position;
+            }
+            if (FountainObject != null)
+            {
+                if (rightTrigger > 0.5f)
+                    SendProjectile(GetPreferredProjectileEntry(), FountainObject.transform.position, new Vector3(Random.Range(-15f, 15f), Random.Range(20f, 25f), Random.Range(-15f, 15f)));
+                else
+                    FountainObject.GetComponent<Renderer>().material.color = buttonColors[0].GetColor(0);
+            }
+        }
+
+        public static void DisableProjectilePositionalFountain()
+        {
+            if (FountainObject != null)
+            {
+                Object.Destroy(FountainObject);
+                FountainObject = null;
+            }
+        }
+
+        public static void ProjectileOrbit()
+        {
+            if (rightTrigger > 0.5f)
+                SendProjectile(GetPreferredProjectileEntry(), GorillaTagger.Instance.headCollider.transform.position + new Vector3(MathF.Cos(Time.frameCount / 30f), 2f, MathF.Sin(Time.frameCount / 30f)), new Vector3(0f, 50f, 0f));
+        }
+
+        public static void ProjectileAura()
+        {
+            if (rightTrigger > 0.5f)
+                SendProjectile(GetPreferredProjectileEntry(), GorillaTagger.Instance.headCollider.transform.position + RandomVector3(), RandomVector3() * 20f);
+        }
+
+        public static void SnowballParticleGun()
+        {
+            if (GetGunInput(false))
+            {
+                var GunData = RenderGun();
+
+                if (GetGunInput(true))
+                    SendProjectile(GetGrowingSnowballProjectileEntry(), GunData.NewPointer.transform.position + new Vector3(0f, 0.1f, 0f), new Vector3(0f, 0f, 0f));
+            }
+        }
+
+        public static void SnowballImpactEffectGun()
+        {
+            if (GetGunInput(false))
+            {
+                var GunData = RenderGun();
+                RaycastHit Ray = GunData.Ray;
+
+                if (gunLocked && lockTarget != null)
+                    BetaSnowballImpact(lockTarget.GetPlayer());
+
+                if (GetGunInput(true))
+                {
+                    VRRig gunTarget = Ray.collider.GetComponentInParent<VRRig>();
+                    if (gunTarget && !gunTarget.IsLocal())
+                    {
+                        gunLocked = true;
+                        lockTarget = gunTarget;
+                    }
+                }
+            }
+            else
+            {
+                if (gunLocked)
+                    gunLocked = false;
+            }
+        }
+
+        public static void SnowballPunchMod()
+        {
+            foreach (VRRig rig in ActiveRigs)
+            {
+                if (!rig.isLocal && (Vector3.Distance(GorillaTagger.Instance.leftHandTransform.position, rig.headMesh.transform.position) < 0.25f || Vector3.Distance(GorillaTagger.Instance.rightHandTransform.position, rig.headMesh.transform.position) < 0.25f))
+                {
+                    Vector3 targetDirection = GorillaTagger.Instance.headCollider.transform.position - rig.headMesh.transform.position;
+                    SendProjectile(GetGrowingSnowballProjectileEntry(), GorillaTagger.Instance.headCollider.transform.position + new Vector3(0f, 0.5f, 0f) + new Vector3(targetDirection.x, 0f, targetDirection.z).normalized / 1.7f, new Vector3(0f, -500f, 0f));
+
+                    if (Buttons.GetIndex("Graphic Punch Mod").enabled)
+                        SendProjectile(FindProjectile("Apple"), rig.head.rigTarget.position, Vector3.down * 600f, new Color32(100, 0, 0, 255));
+                }
+            }
+        }
+
+        private static readonly Dictionary<VRRig, float> boxingDelay = new Dictionary<VRRig, float> { };
+        public static float GetBoxingDelay(VRRig rig) =>
+            boxingDelay.GetValueOrDefault(rig, -1);
+
+        internal static void SetBoxingDelay(VRRig rig)
+        {
+            boxingDelay.Remove(rig);
+
+            boxingDelay.Add(rig, projDebounceType);
+        }
+
+        public static void SnowballBoxing()
+        {
+            foreach (VRRig rig1 in ActiveRigs)
+            {
+                if (Time.time < GetBoxingDelay(rig1))
+                    continue;
+
+                foreach (VRRig rig2 in ActiveRigs)
+                {
+                    if (rig2 == rig1) continue;
+                    if (Vector3.Distance(rig2.leftHandTransform.position, rig1.head.rigTarget.position) < 0.25f || Vector3.Distance(rig2.rightHandTransform.position, rig1.head.rigTarget.position) < 0.25f)
+                    {
+                        Vector3 targetDirection = rig2.head.rigTarget.position - rig1.head.rigTarget.position;
+                        SendProjectile(GetGrowingSnowballProjectileEntry(), rig1.head.rigTarget.position + new Vector3(0f, 0.5f, 0f) + new Vector3(targetDirection.x, 0f, targetDirection.z).normalized / 1.7f, new Vector3(0f, -500f, 0f));
+                        SetBoxingDelay(rig1);
+                    }
+                }
+            }
+        }
+
+        public static void SnowballDash()
+        {
+            foreach (VRRig rig in ActiveRigs)
+            {
+                if (Time.time < GetBoxingDelay(rig))
+                    return;
+
+                if (!rig.isOfflineVRRig && rig.rightThumb.calcT > 0.5f)
+                {
+                    SendProjectile(GetGrowingSnowballProjectileEntry(), rig.head.rigTarget.position + new Vector3(0f, 0.5f, 0f) + new Vector3(-rig.head.rigTarget.forward.x, 0f, -rig.head.rigTarget.forward.z) * 1.5f, new Vector3(0f, -300f, 0f));
+                    SetBoxingDelay(rig);
+                }
+            }
+        }
+
+        public static void SnowballHighJump()
+        {
+            foreach (VRRig rig in ActiveRigs)
+            {
+                if (Time.time < GetBoxingDelay(rig))
+                    return;
+                Physics.Raycast(rig.bodyTransform.position - new Vector3(0f, 0.2f, 0f), Vector3.down, out var Ray, 512f, GTPlayer.Instance.locomotionEnabledLayers);
+
+                if (!rig.isOfflineVRRig && (Ray.distance > 0.12f && Ray.distance < 0.2f))
+                {
+                    SendProjectile(GetGrowingSnowballProjectileEntry(), rig.head.rigTarget.position + new Vector3(0f, -0.7f, 0f), new Vector3(0f, -500f, 0f));
+                    SetBoxingDelay(rig);
+                }
+            }
+        }
+
+        public static void SnowballSafetyBubble()
+        {
+            foreach (VRRig rig in ActiveRigs)
+            {
+                if (!rig.isLocal)
+                {
+                    if (rig.IsNear())
+                    {
+                        Vector3 targetDirection = rig.head.rigTarget.position - GorillaTagger.Instance.headCollider.transform.position;
+                        SendProjectile(
+                            GetGrowingSnowballProjectileEntry(),
+                            GorillaTagger.Instance.headCollider.transform.position + new Vector3(0f, 0.5f, 0f) + new Vector3(targetDirection.x, 0f, targetDirection.z).normalized / 1.7f,
+                            new Vector3(0f, -500f, 0f)
+                        );
+                        if (NetworkSystem.Instance.InRoom && VRRig.LocalRig.fxSettings.CanCallNow((int)FXType.PlayHandTap))
+                            VRRig.LocalRig.GetNetView().SendRPC("RPC_PlayHandTap", RpcTarget.All, 248, false, 999999f);
+                    }
+                }
+            }
+        }
+
+        public static void SnowballProtectAll()
+        {
+            foreach (VRRig rig in ActiveRigs)
+            {
+                foreach (VRRig rig2 in ActiveRigs)
+                {
+                    if (rig != rig2 && rig.IsNear(rig2))
+                    {
+                        Vector3 targetDirection = rig2.head.rigTarget.position - rig.head.rigTarget.position;
+                        SendProjectile(
+                            GetGrowingSnowballProjectileEntry(),
+                            rig.head.rigTarget.position + new Vector3(0f, 0.5f, 0f) + new Vector3(targetDirection.x, 0f, targetDirection.z).normalized / 1.7f,
+                            new Vector3(0f, -500f, 0f)
+                        );
+                    }
+                }
+            }
+        }
+
+        public static void SnowballProtectGun()
+        {
+            if (GetGunInput(false))
+            {
+                var GunData = RenderGun();
+                RaycastHit Ray = GunData.Ray;
+
+                if (gunLocked && lockTarget != null)
+                {
+                    foreach (VRRig rig in ActiveRigs)
+                    {
+                        if (lockTarget != rig && lockTarget.IsNear(rig))
+                        {
+                            Vector3 targetDirection = rig.head.rigTarget.position - lockTarget.head.rigTarget.position;
+                            SendProjectile(
+                                GetGrowingSnowballProjectileEntry(),
+                                lockTarget.head.rigTarget.position + new Vector3(0f, 0.5f, 0f) + new Vector3(targetDirection.x, 0f, targetDirection.z).normalized / 1.7f,
+                                new Vector3(0f, -500f, 0f)
+                            );
+                        }
+                    }
+                }
+
+                if (GetGunInput(true))
+                {
+                    VRRig gunTarget = Ray.collider.GetComponentInParent<VRRig>();
+                    if (gunTarget && !gunTarget.IsLocal())
+                    {
+                        gunLocked = true;
+                        lockTarget = gunTarget;
+                    }
+                }
+            }
+            else
+            {
+                if (gunLocked)
+                    gunLocked = false;
+            }
+
+        }
+
+        public static void FlingPlayer(VRRig rig) =>
+             SendProjectile(GetGrowingSnowballProjectileEntry(), rig.transform.position + Vector3.down, Vector3.down);
+
+        public static void SnowballFlingGun()
+        {
+            if (GetGunInput(false))
+            {
+                var GunData = RenderGun();
+                RaycastHit Ray = GunData.Ray;
+
+                if (gunLocked && lockTarget != null)
+                    FlingPlayer(lockTarget);
+
+                if (GetGunInput(true))
+                {
+                    VRRig gunTarget = Ray.collider.GetComponentInParent<VRRig>();
+                    if (gunTarget && !gunTarget.IsLocal())
+                    {
+                        gunLocked = true;
+                        lockTarget = gunTarget;
+                    }
+                }
+            }
+            else
+            {
+                if (gunLocked)
+                    gunLocked = false;
+            }
+        }
+
+        public static readonly List<GameObject> flingZones = new List<GameObject>();
+        public static void SnowballFlingZone()
+        {
+            if (rightGrab)
+            {
+                bool isNearCheckpoint = false;
+                foreach (var checkpoint in flingZones.Where(checkpoint => Vector3.Distance(GorillaTagger.Instance.rightHandTransform.position, checkpoint.transform.position) < 0.5f))
+                {
+                    isNearCheckpoint = true;
+                    checkpoint.transform.position = GorillaTagger.Instance.rightHandTransform.transform.position;
+                    break;
+                }
+
+                if (!isNearCheckpoint)
+                {
+                    GameObject newCheckpoint = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                    Object.Destroy(newCheckpoint.GetComponent<SphereCollider>());
+                    newCheckpoint.transform.localScale = new Vector3(0.5f, 0.5f, 0.5f);
+                    newCheckpoint.transform.position = GorillaTagger.Instance.rightHandTransform.position;
+                    newCheckpoint.GetComponent<Renderer>().material.shader = Shader.Find("GUI/Text Shader");
+                    newCheckpoint.GetComponent<Renderer>().material.color = new Color(1f, 0f, 0f, 0.3f);
+                    flingZones.Add(newCheckpoint);
+                }
+            }
+
+            if (rightTrigger > 0.5f)
+            {
+                foreach (var checkpoint in flingZones.ToList().Where(checkpoint => Vector3.Distance(GorillaTagger.Instance.rightHandTransform.position, checkpoint.transform.position) < 0.5f))
+                {
+                    flingZones.Remove(checkpoint);
+                    Object.Destroy(checkpoint);
+                }
+            }
+
+            foreach (VRRig rig in ActiveRigs.Where(rig => !rig.IsLocal()))
+            {
+                foreach (var checkpoint in flingZones)
+                {
+                    if (Vector3.Distance(rig.transform.position, checkpoint.transform.position) < 0.5f || Vector3.Distance(rig.leftHandTransform.position, checkpoint.transform.position) < 0.5f || Vector3.Distance(rig.rightHandTransform.position, checkpoint.transform.position) < 0.5f)
+                        SendProjectile(GetGrowingSnowballProjectileEntry(), checkpoint.transform.position, new Vector3(0f, -500f, 0f));
+                }
+            }
+        }
+
+        public static void DisableSnowballFlingZone()
+        {
+            foreach (GameObject checkpoint in flingZones)
+                Object.Destroy(checkpoint);
+
+            flingZones.Clear();
+        }
+
+        public static void SnowballFlingAll()
+        {
+            foreach (VRRig rig in ActiveRigs)
+            {
+                if (rightTriggerPressed)
+                    FlingPlayer(rig);
+            }
+        }
+
+        public static void SnowballFlingVerticalGun()
+        {
+            if (GetGunInput(false))
+            {
+                var GunData = RenderGun();
+                RaycastHit Ray = GunData.Ray;
+
+                if (gunLocked && lockTarget != null)
+                    SendProjectile(GetGrowingSnowballProjectileEntry(), lockTarget.headMesh.transform.position + new Vector3(0f, -0.7f, 0f), new Vector3(0f, -500f, 0f));
+                if (GetGunInput(true))
+                {
+                    VRRig gunTarget = Ray.collider.GetComponentInParent<VRRig>();
+                    if (gunTarget && !gunTarget.IsLocal())
+                    {
+                        gunLocked = true;
+                        lockTarget = gunTarget;
+                    }
+                }
+            }
+            else
+            {
+                if (gunLocked)
+                    gunLocked = false;
+            }
+        }
+
+        public static void SnowballFlingVerticalAll()
+        {
+            foreach (VRRig rig in ActiveRigs)
+            {
+                if (rightTriggerPressed)
+                    SendProjectile(GetGrowingSnowballProjectileEntry(), rig.transform.position + new Vector3(0f, -0.7f, 0f), new Vector3(0f, -500f, 0f));
+            }
+
+        }
+
+        public static void SnowballBringGun()
+        {
+            if (GetGunInput(false))
+            {
+                var GunData = RenderGun();
+                GameObject NewPointer = GunData.NewPointer;
+
+                if (GetGunInput(true))
+                {
+                    Player plr = NetPlayerToPlayer(GetPlayerFromVRRig(GetTargetPlayer(0.5f)));
+                    Vector3 targetDirection = (NewPointer.transform.position - GetVRRigFromPlayer(plr).headMesh.transform.position).normalized;
+                    SendProjectile(GetGrowingSnowballProjectileEntry(), GetVRRigFromPlayer(plr).transform.position + new Vector3(0f, 0.5f, 0f) + new Vector3(-targetDirection.x, 0f, -targetDirection.z) / 1.7f, new Vector3(0f, -500f, 0f));
+                }
+            }
+        }
+
+        public static void SnowballPushGun()
+        {
+            if (GetGunInput(false))
+            {
+                var GunData = RenderGun();
+                GameObject NewPointer = GunData.NewPointer;
+
+                if (GetGunInput(true))
+                    SendProjectile(GetGrowingSnowballProjectileEntry(), NewPointer.transform.position + new Vector3(0f, 0.1f, 0f), new Vector3(0f, -500f, 0f));
+
+            }
+        }
+
+        public static void SnowballBringPlayerGun()
+        {
+            if (GetGunInput(false))
+            {
+                var GunData = RenderGun();
+                RaycastHit Ray = GunData.Ray;
+
+                if (gunLocked && lockTarget != null)
+                {
+                    Vector3 targetDirection = (lockTarget.headMesh.transform.position - GorillaTagger.Instance.headCollider.transform.position).normalized;
+                    SendProjectile(GetGrowingSnowballProjectileEntry(), lockTarget.headMesh.transform.position + new Vector3(0f, 0.5f, 0f) + new Vector3(targetDirection.x, 0f, targetDirection.z) * 1.5f, new Vector3(0f, -100f, 0f));
+                }
+                if (GetGunInput(true))
+                {
+                    VRRig gunTarget = Ray.collider.GetComponentInParent<VRRig>();
+                    if (gunTarget && !gunTarget.IsLocal())
+                    {
+                        gunLocked = true;
+                        lockTarget = gunTarget;
+                    }
+                }
+            }
+            else
+            {
+                if (gunLocked)
+                    gunLocked = false;
+            }
+        }
+
+        public static void SnowballBringAllPlayers()
+        {
+            foreach (VRRig rig in ActiveRigs)
+            {
+                Vector3 targetDirection = (rig.headMesh.transform.position - GorillaTagger.Instance.headCollider.transform.position).normalized;
+                SendProjectile(GetGrowingSnowballProjectileEntry(), rig.headMesh.transform.position + new Vector3(0f, 0.5f, 0f) + new Vector3(targetDirection.x, 0f, targetDirection.z) * 1.5f, new Vector3(0f, -100f, 0f));
+            }
+        }
+
+        public static void SnowballPushPlayerGun()
+        {
+            if (GetGunInput(false))
+            {
+                var GunData = RenderGun();
+                RaycastHit Ray = GunData.Ray;
+
+                if (gunLocked && lockTarget != null)
+                {
+                    Vector3 targetDirection = (GorillaTagger.Instance.headCollider.transform.position - lockTarget.headMesh.transform.position).normalized;
+                    SendProjectile(GetGrowingSnowballProjectileEntry(), lockTarget.headMesh.transform.position + new Vector3(0f, 0.5f, 0f) + new Vector3(targetDirection.x, 0f, targetDirection.z) * 1.5f, new Vector3(0f, -100f, 0f));
+                }
+                if (GetGunInput(true))
+                {
+                    VRRig gunTarget = Ray.collider.GetComponentInParent<VRRig>();
+                    if (gunTarget && !gunTarget.IsLocal())
+                    {
+                        gunLocked = true;
+                        lockTarget = gunTarget;
+                    }
+                }
+            }
+            else
+            {
+                if (gunLocked)
+                    gunLocked = false;
+            }
+        }
+
+        public static void SnowballPushAllPlayers()
+        {
+            foreach (VRRig rig in ActiveRigs)
+            {
+                Vector3 targetDirection = (GorillaTagger.Instance.headCollider.transform.position - rig.headMesh.transform.position).normalized;
+                SendProjectile(GetGrowingSnowballProjectileEntry(), rig.headMesh.transform.position + new Vector3(0f, 0.5f, 0f) + new Vector3(targetDirection.x, 0f, targetDirection.z) * 1.5f, new Vector3(0f, -100f, 0f));
+            }
+        }
+
+        public static void AntiReportSnowballFling()
+        {
+            Safety.AntiReport((vrrig, position) =>
+            {
+                SendProjectile(GetGrowingSnowballProjectileEntry(), position, new Vector3(0f, -500f, 0f));
+                NotificationManager.SendNotification("<color=grey>[</color><color=purple>ANTI-REPORT</color><color=grey>]</color> " + vrrig.Creator.NickName + " attempted to report you, they have been flung.");
+            });
+        }
+
+        public static void SnowballButtocks()
+        {
+            VRRig.LocalRig.enabled = false;
+
+            VRRig.LocalRig.transform.position = GorillaTagger.Instance.bodyCollider.transform.position + new Vector3(0f, 0.15f, 0f);
+            VRRig.LocalRig.transform.rotation = GorillaTagger.Instance.bodyCollider.transform.rotation;
+            VRRig.LocalRig.head.rigTarget.transform.rotation = GorillaTagger.Instance.headCollider.transform.rotation;
+
+            VRRig.LocalRig.leftHand.rigTarget.transform.position = VRRig.LocalRig.transform.position + VRRig.LocalRig.transform.TransformDirection(
+                new Vector3(-0.0436f, -0.3f, -0.1563f)
+            );
+            VRRig.LocalRig.rightHand.rigTarget.transform.position = VRRig.LocalRig.transform.position + VRRig.LocalRig.transform.TransformDirection(
+                new Vector3(-0.0072f, -0.2964f, -0.1563f)
+            );
+
+            VRRig.LocalRig.leftHand.rigTarget.transform.rotation = VRRig.LocalRig.transform.rotation * Quaternion.Euler(330f, 344.5f, 0f);
+            VRRig.LocalRig.rightHand.rigTarget.transform.rotation = VRRig.LocalRig.transform.rotation * Quaternion.Euler(340f, 165.5f, 160f);
+
+            VRRig.LocalRig.leftIndex.calcT = 1f;
+            VRRig.LocalRig.leftMiddle.calcT = 1f;
+            VRRig.LocalRig.leftThumb.calcT = 1f;
+
+            VRRig.LocalRig.leftIndex.LerpFinger(1f, false);
+            VRRig.LocalRig.leftMiddle.LerpFinger(1f, false);
+            VRRig.LocalRig.leftThumb.LerpFinger(1f, false);
+
+            VRRig.LocalRig.rightIndex.calcT = 1f;
+            VRRig.LocalRig.rightMiddle.calcT = 1f;
+            VRRig.LocalRig.rightThumb.calcT = 1f;
+
+            VRRig.LocalRig.rightIndex.LerpFinger(1f, false);
+            VRRig.LocalRig.rightMiddle.LerpFinger(1f, false);
+            VRRig.LocalRig.rightThumb.LerpFinger(1f, false);
+
+            ProjectileEntry snowball = FindProjectile($"Growing Snowball");
+            for (int i = 0; i < 2; i++)
+            {
+                UpdateNetworkedProjectile(snowball.ThrowableIndex, targetProjectileIndex, i == 0 ? ThrowableHand.Left : ThrowableHand.Right);
+                SetSnowballSize((snowball.Throwable as GrowingSnowballThrowable)?.MaxSizeLevel ?? 0, i == 0 ? ThrowableHand.Left : ThrowableHand.Right);
+            }
+            VRRig.LocalRig.SetThrowableProjectileColor(true, VRRig.LocalRig.playerColor);
+        }
+
+        public static void SnowballBreasts()
+        {
+            VRRig.LocalRig.enabled = false;
+
+            VRRig.LocalRig.transform.position = GorillaTagger.Instance.bodyCollider.transform.position + new Vector3(0f, 0.15f, 0f);
+            VRRig.LocalRig.transform.rotation = GorillaTagger.Instance.bodyCollider.transform.rotation;
+            VRRig.LocalRig.head.rigTarget.transform.rotation = GorillaTagger.Instance.headCollider.transform.rotation;
+
+            VRRig.LocalRig.leftHand.rigTarget.transform.position = VRRig.LocalRig.transform.position + VRRig.LocalRig.transform.TransformDirection(
+                new Vector3(-0.08f, -0.0691f, 0f)
+            );
+            VRRig.LocalRig.rightHand.rigTarget.transform.position = VRRig.LocalRig.transform.position + VRRig.LocalRig.transform.TransformDirection(
+                new Vector3(-0.0073f, -0.2182f, 0.0164f)
+            );
+
+            VRRig.LocalRig.leftHand.rigTarget.transform.rotation = VRRig.LocalRig.transform.rotation * Quaternion.Euler(350f, 140f, 62f);
+            VRRig.LocalRig.rightHand.rigTarget.transform.rotation = VRRig.LocalRig.transform.rotation * Quaternion.Euler(8f, 30f, 8f);
+
+            VRRig.LocalRig.leftIndex.calcT = 1f;
+            VRRig.LocalRig.leftMiddle.calcT = 1f;
+            VRRig.LocalRig.leftThumb.calcT = 1f;
+
+            VRRig.LocalRig.leftIndex.LerpFinger(1f, false);
+            VRRig.LocalRig.leftMiddle.LerpFinger(1f, false);
+            VRRig.LocalRig.leftThumb.LerpFinger(1f, false);
+
+            VRRig.LocalRig.rightIndex.calcT = 1f;
+            VRRig.LocalRig.rightMiddle.calcT = 1f;
+            VRRig.LocalRig.rightThumb.calcT = 1f;
+
+            VRRig.LocalRig.rightIndex.LerpFinger(1f, false);
+            VRRig.LocalRig.rightMiddle.LerpFinger(1f, false);
+            VRRig.LocalRig.rightThumb.LerpFinger(1f, false);
+
+
+            ProjectileEntry snowball = FindProjectile($"Growing Snowball");
+            for (int i = 0; i < 2; i++)
+            {
+                UpdateNetworkedProjectile(snowball.ThrowableIndex, targetProjectileIndex, i == 0 ? ThrowableHand.Left : ThrowableHand.Right);
+                SetSnowballSize((snowball.Throwable as GrowingSnowballThrowable)?.MaxSizeLevel ?? 0, i == 0 ? ThrowableHand.Left : ThrowableHand.Right);
+            }
+            VRRig.LocalRig.SetThrowableProjectileColor(false, VRRig.LocalRig.playerColor);
+        }
+
+        public static void DisableSnowballGenitals()
+        {
+            VRRig.LocalRig.enabled = true;
+            ClearNetworkedProjectile();
+            VRRig.LocalRig.SetThrowableProjectileColor(false, Color.white);
+        }
     }
 }

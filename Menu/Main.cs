@@ -100,14 +100,12 @@ namespace Seralyth.Menu
                 $"Error with Settings.ApplyResolutionQuality() at {exc.StackTrace}: {exc.Message}");
             }
 
-            if (Bootstrapper.FirstLaunch && Directory.Exists("iisStupidMenu"))
-                Prompt("It seems like you have used ii's Stupid Menu before! Would you like to move all your enabled mods, settings and sounds to Seralyth Menu?", Settings.MergePreferences_iisStupidMenu);
-
             //if (Plugin.FirstLaunch)
             //    Prompt("It seems like this is your first time using the menu. Would you like to watch a quick tutorial to get to know how to use it?", Settings.ShowTutorial);
             //else
             //    acceptedDonations = File.Exists($"{PluginInfo.BaseDirectory}/Seralyth_HideDonationButton.txt");
-
+            if (!Bootstrapper.FirstLaunch)
+                acceptedDonations = File.Exists($"{PluginInfo.BaseDirectory}/Seralyth_HideDonationButton.txt");
 
             NetworkSystem.Instance.OnJoinedRoomEvent += OnJoinRoom;
             NetworkSystem.Instance.OnReturnedToSinglePlayer += OnLeaveRoom;
@@ -119,8 +117,10 @@ namespace Seralyth.Menu
             SerializePatch.OnSerialize += OnSerialize;
             PlayerSerializePatch.OnPlayerSerialize += OnPlayerSerialize;
 
+            for (int i = 0; i < 2; i++)
+                Visuals.InstantiateWatch();
             CrystalMaterial = GetObject("Environment Objects/LocalObjects_Prefab/ForestToCave/C_Crystal_Chunk")?.GetComponent<Renderer>()?.material;
-            TryOnRoom = GetObject("NetworkTriggers/Cosmetics Room Triggers/TryOnRoom");
+            TryOnRoom = GetObject("Environment Objects/TriggerZones_Prefab/ZoneTransitions_Prefab/Cosmetics Room Triggers/TryOnRoom");
 
             fullModAmount ??= Buttons.buttons.SelectMany(list => list).ToArray().Length;
 
@@ -189,19 +189,16 @@ namespace Seralyth.Menu
             }
 
             loadPreferencesTime = Time.time;
-            if (File.Exists($"{PluginInfo.BaseDirectory}/Seralyth_Preferences.txt"))
+            try
             {
-                try
-                {
-                    Settings.LoadPreferences();
-                }
-                catch (Exception exc)
-                {
-                    LogManager.LogError(
-                    $"Error with Settings.LoadPreferences() at {exc.StackTrace}: {exc.Message}");
+                Settings.LoadPreferences();
+            }
+            catch (Exception exc)
+            {
+                LogManager.LogError(
+                $"Error with Settings.LoadPreferences() at {exc.StackTrace}: {exc.Message}");
 
-                    CoroutineManager.instance?.StartCoroutine(DelayLoadPreferences());
-                }
+                CoroutineManager.instance.StartCoroutine(DelayLoadPreferences());
             }
 
             try
@@ -236,6 +233,7 @@ namespace Seralyth.Menu
                 else
                     NotificationManager.SendNotification($"<color=grey>[</color><color=red>ERROR</color><color=grey>]</color> {PatchHandler.PatchErrors} patch{(PatchHandler.PatchErrors > 1 ? "es" : "")} failed to initialize. Please report this as an issue to the GitHub repository.", 10000);
             }
+
 
         }
 
@@ -346,33 +344,37 @@ namespace Seralyth.Menu
                 #endregion
 
                 #region Menu Spawn Condition
-                Dictionary<int, bool> leftInputs = new Dictionary<int, bool> {
-                    { 0, leftPrimary },
-                    { 1, leftSecondary },
-                    { 2, leftGrab },
-                    { 3, leftTrigger > 0.5f },
-                    { 4, leftJoystickClick }
+                bool GetLeftInput(int i) => i switch
+                {
+                    0 => leftPrimary,
+                    1 => leftSecondary,
+                    2 => leftGrab,
+                    3 => leftTrigger > 0.5f,
+                    4 => leftJoystickClick,
+                    _ => false
                 };
 
-                Dictionary<int, bool> rightInputs = new Dictionary<int, bool> {
-                    { 0, rightPrimary },
-                    { 1, rightSecondary },
-                    { 2, rightGrab },
-                    { 3, rightTrigger > 0.5f },
-                    { 4, rightJoystickClick }
+                bool GetRightInput(int i) => i switch
+                {
+                    0 => rightPrimary,
+                    1 => rightSecondary,
+                    2 => rightGrab,
+                    3 => rightTrigger > 0.5f,
+                    4 => rightJoystickClick,
+                    _ => false
                 };
 
                 bool isKeyboardCondition = UnityInput.GetKey(Key.Q) || (inTextInput && isKeyboardPc);
-                bool buttonCondition = rightHand ? rightInputs[menuButtonIndex] : leftInputs[menuButtonIndex];
+                bool buttonCondition = rightHand ? GetRightInput(menuButtonIndex) : GetLeftInput(menuButtonIndex);
 
                 if (oneHand)
-                    buttonCondition = rightHand ? leftInputs[menuButtonIndex] : rightInputs[menuButtonIndex];
+                    buttonCondition = rightHand ? GetLeftInput(menuButtonIndex) : GetRightInput(menuButtonIndex);
 
                 if (bothHands)
                 {
-                    buttonCondition = rightInputs[menuButtonIndex] || leftInputs[menuButtonIndex];
+                    buttonCondition = GetRightInput(menuButtonIndex) || GetLeftInput(menuButtonIndex);
                     if (buttonCondition)
-                        openedwithright = rightInputs[menuButtonIndex];
+                        openedwithright = GetRightInput(menuButtonIndex);
                 }
 
                 if (!XRSettings.isDeviceActive)
@@ -518,7 +520,7 @@ namespace Seralyth.Menu
                         potatoTime = 0f;
                 }
 
-                if (adminTime != null && PhotonNetwork.InRoom)
+                if (adminTime != null && NetworkSystem.Instance.InRoom)
                 {
                     if (PhotonNetwork.PlayerListOthers.Any(player => ServerData.Administrators.ContainsKey(player.UserId) && !Console.excludedCones.Contains(player)))
                     {
@@ -562,6 +564,13 @@ namespace Seralyth.Menu
                 #endregion
 
                 #region Menu Features
+                // Update watches
+                Watches.ForEach(watch => watch.Update());
+
+                // Load projectiles
+                if (CosmeticsV2Spawner_Dirty.isPrepared && Projectiles._cachedProjectileEntries == null)
+                    Projectiles.BuildProjectileCache();
+
                 // Fix for disorganized menu
                 if (disorganized && Buttons.CurrentCategoryName != "Main")
                 {
@@ -599,7 +608,7 @@ namespace Seralyth.Menu
                 }
 
                 // Bad apple theme
-                if (themeType == 62)
+                if (themeType == 61)
                 {
                     if (menu != null)
                     {
@@ -723,7 +732,7 @@ namespace Seralyth.Menu
                 }
 
                 // Party kick code (to return back to the main lobby when you're done)
-                if (PhotonNetwork.InRoom)
+                if (NetworkSystem.Instance.InRoom)
                 {
                     if (partyKickReconnecting)
                     {
@@ -1001,7 +1010,6 @@ namespace Seralyth.Menu
                 {
                     if (watchMenu)
                     {
-                        watchShell.GetComponent<Renderer>().material = CustomBoardManager.BoardMaterial;
                         ButtonInfo[] toSortOf = Buttons.buttons[Buttons.CurrentCategoryIndex];
 
                         if (Buttons.CurrentCategoryName == "Favorite Mods")
@@ -1021,28 +1029,24 @@ namespace Seralyth.Menu
                             toSortOf = enabledMods.ToArray();
                         }
 
-                        Text watchTextText = watchText.GetComponent<Text>();
+                        TextMeshProUGUI watchText = Watches[0].text;
 
-                        // The list can shrink under us (e.g. disabling the last entry in Enabled Mods),
-                        // and an empty Favorite Mods list has no exit button, so fall back to the main category
-                        if (toSortOf.Length == 0)
-                            toSortOf = Buttons.buttons[0];
-                        watchMenuIndex = Mathf.Clamp(watchMenuIndex, 0, toSortOf.Length - 1);
+                        string text = toSortOf[watchMenuIndex].buttonText;
 
-                        watchTextText.text = toSortOf[watchMenuIndex].buttonText;
                         if (toSortOf[watchMenuIndex].overlapText != null)
-                            watchTextText.text = toSortOf[watchMenuIndex].overlapText;
+                            text = toSortOf[watchMenuIndex].overlapText;
 
-                        watchTextText.text += $"\n<color=grey>[{watchMenuIndex + 1}/{toSortOf.Length}]\n{DateTime.Now:hh:mm tt}</color>";
-                        watchTextText.color = textColors[0].GetCurrentColor();
+                        text += $"\n<color=grey>[{watchMenuIndex + 1}/{toSortOf.Length}]\n{DateTime.Now:hh:mm tt}</color>";
 
-                        watchTextText.text = FollowMenuSettings(watchTextText.text, false);
+                        text = FollowMenuSettings(text, false);
+
+                        watchText.SafeSetText(text);
 
                         if (watchIndicatorMat == null)
                             watchIndicatorMat = new Material(Shader.Find("GorillaTag/UberShader"));
 
                         watchIndicatorMat.color = toSortOf[watchMenuIndex].enabled ? buttonColors[1].GetCurrentColor() : buttonColors[0].GetCurrentColor();
-                        watchEnabledIndicator.GetComponent<Image>().material = watchIndicatorMat;
+                        Watches[0].indicator.material = watchIndicatorMat;
 
                         Vector2 js = rightHand ? rightJoystick : leftJoystick;
                         if (Time.time > wristMenuDelay)
@@ -1117,14 +1121,11 @@ namespace Seralyth.Menu
                     if (Time.time > autoSaveDelay && !Lockdown)
                     {
                         autoSaveDelay = Time.time + 60f;
-                        Settings.SavePreferences();
-                        LogManager.Log("Automatically saved preferences");
-
                         if (backupPreferences)
                         {
                             if (preferenceBackupCount >= 5)
                             {
-                                File.WriteAllText($"{PluginInfo.BaseDirectory}/Backups/{CurrentTimestamp().Replace(":", ".")}.txt", Settings.SavePreferencesToText());
+                                File.WriteAllText($"{PluginInfo.BaseDirectory}/Backups/{CurrentTimestamp().Replace(":", ".")}.json", Preferences.ExportToText());
                                 preferenceBackupCount = 0;
                             }
 
@@ -1247,19 +1248,16 @@ namespace Seralyth.Menu
                 try
                 {
                     // Custom mod binds
-                    Dictionary<string, bool> Inputs = new Dictionary<string, bool>
-                    {
-                        { "A", rightPrimary },
-                        { "B", rightSecondary },
-                        { "X", leftPrimary },
-                        { "Y", leftSecondary },
-                        { "LG", leftGrab },
-                        { "RG", rightGrab },
-                        { "LT", leftTrigger > 0.5f },
-                        { "RT", rightTrigger > 0.5f },
-                        { "LJ", leftJoystickClick },
-                        { "RJ", rightJoystickClick }
-                    };
+                    Inputs["A"] = rightPrimary;
+                    Inputs["B"] = rightSecondary;
+                    Inputs["X"] = leftPrimary;
+                    Inputs["Y"] = leftSecondary;
+                    Inputs["LG"] = leftGrab;
+                    Inputs["RG"] = rightGrab;
+                    Inputs["LT"] = leftTrigger > 0.5f;
+                    Inputs["RT"] = rightTrigger > 0.5f;
+                    Inputs["LJ"] = leftJoystickClick;
+                    Inputs["RJ"] = rightJoystickClick;
 
                     foreach (KeyValuePair<string, List<string>> binding in ModBindings)
                     {
@@ -1316,50 +1314,19 @@ namespace Seralyth.Menu
                             GunLine.gameObject.SetActive(false);
                     }
 
-                    List<(long, float)> toRemoveAura = new List<(long, float)>();
-                    foreach (KeyValuePair<(long, float), GameObject> key in Visuals.auraPool)
+                    List<(long, float, PrimitiveType)> toRemoveVisualize = new List<(long, float, PrimitiveType)>();
+                    foreach (KeyValuePair<(long, float, PrimitiveType), GameObject> key in Visuals.visualizePool)
                     {
                         if (!key.Value.activeSelf)
                         {
-                            toRemoveAura.Add(key.Key);
+                            toRemoveVisualize.Add(key.Key);
                             Destroy(key.Value);
                         }
                         else
                             key.Value.SetActive(false);
                     }
-
-                    foreach ((long, float) item in toRemoveAura)
-                        Visuals.auraPool.Remove(item);
-
-                    List<long> toRemoveCube = new List<long>();
-                    foreach (KeyValuePair<long, GameObject> key in Visuals.cubePool)
-                    {
-                        if (!key.Value.activeSelf)
-                        {
-                            toRemoveCube.Add(key.Key);
-                            Destroy(key.Value);
-                        }
-                        else
-                            key.Value.SetActive(false);
-                    }
-
-                    foreach (long item in toRemoveCube)
-                        Visuals.cubePool.Remove(item);
-
-                    List<long> toRemoveCylinder = new List<long>();
-                    foreach (KeyValuePair<long, GameObject> key in Visuals.cylinderPool)
-                    {
-                        if (!key.Value.activeSelf)
-                        {
-                            toRemoveCylinder.Add(key.Key);
-                            Destroy(key.Value);
-                        }
-                        else
-                            key.Value.SetActive(false);
-                    }
-
-                    foreach (long item in toRemoveCylinder)
-                        Visuals.cylinderPool.Remove(item);
+                    foreach (var item in toRemoveVisualize)
+                        Visuals.visualizePool.Remove(item);
 
                     List<string> toRemoveLabel = new List<string>();
                     foreach (KeyValuePair<string, GameObject> label in Visuals.labelDictionary)
@@ -1384,122 +1351,133 @@ namespace Seralyth.Menu
                 PluginManager.ExecuteUpdate();
 
                 // Menu
-                foreach (ButtonInfo button in Buttons.buttons
-                    .SelectMany(list => list)
-                    .Where(button => button.enabled && (button.method != null || button.postMethod != null)))
+                foreach (ButtonInfo[] buttonList in Buttons.buttons)
                 {
-                    try
+                    foreach (ButtonInfo button in buttonList)
                     {
-                        bool _leftPrimary = leftPrimary;
-                        bool _leftSecondary = leftSecondary;
-                        bool _rightPrimary = rightPrimary;
-                        bool _rightSecondary = rightSecondary;
-                        bool _leftGrab = leftGrab;
-                        bool _rightGrab = rightGrab;
-                        float _leftTrigger = leftTrigger;
-                        float _rightTrigger = rightTrigger;
-                        bool _leftJoystickClick = leftJoystickClick;
-                        bool _rightJoystickClick = rightJoystickClick;
-
-                        if (OverwriteKeybinds && button.customBind != null)
-                        {
-                            leftPrimary = true;
-                            leftSecondary = true;
-                            rightPrimary = true;
-                            rightSecondary = true;
-                            leftGrab = true;
-                            rightGrab = true;
-                            leftTrigger = 1f;
-                            rightTrigger = 1f;
-                            leftJoystickClick = true;
-                            rightJoystickClick = true;
-                        }
-
+                        if (!(button.enabled || button.label)) continue;
+                        if (button.method == null && button.postMethod == null) continue;
                         try
                         {
-                            if (button.rebindKey != null)
-                            {
-                                float buttonAmount = 0f;
-                                switch (button.rebindKey)
-                                {
-                                    case "A":
-                                        buttonAmount = _rightPrimary ? 1f : 0f;
-                                        break;
-                                    case "B":
-                                        buttonAmount = _rightSecondary ? 1f : 0f;
-                                        break;
-                                    case "X":
-                                        buttonAmount = _leftPrimary ? 1f : 0f;
-                                        break;
-                                    case "Y":
-                                        buttonAmount = _leftSecondary ? 1f : 0f;
-                                        break;
-                                    case "LG":
-                                        buttonAmount = _leftGrab ? 1f : 0f;
-                                        break;
-                                    case "RG":
-                                        buttonAmount = _rightGrab ? 1f : 0f;
-                                        break;
-                                    case "LT":
-                                        buttonAmount = _leftTrigger;
-                                        break;
-                                    case "RT":
-                                        buttonAmount = _rightTrigger;
-                                        break;
-                                    case "LJ":
-                                        buttonAmount = _leftJoystickClick ? 1f : 0f;
-                                        break;
-                                    case "RJ":
-                                        buttonAmount = _rightJoystickClick ? 1f : 0f;
-                                        break;
-                                }
-                                leftPrimary = buttonAmount > 0.5f;
-                                leftSecondary = buttonAmount > 0.5f;
-                                rightPrimary = buttonAmount > 0.5f;
-                                rightSecondary = buttonAmount > 0.5f;
-                                leftGrab = buttonAmount > 0.5f;
-                                rightGrab = buttonAmount > 0.5f;
-                                leftTrigger = buttonAmount;
-                                rightTrigger = buttonAmount;
-                                leftJoystickClick = buttonAmount > 0.5f;
-                                rightJoystickClick = buttonAmount > 0.5f;
-                            }
-                            if (button.postMethod != null)
-                                postActions.Add(button.buttonText);
-                            button.method?.Invoke();
-                            if (button.rebindKey != null)
-                            {
-                                leftPrimary = _leftPrimary;
-                                leftSecondary = _leftSecondary;
-                                rightPrimary = _rightPrimary;
-                                rightSecondary = _rightSecondary;
-                                leftGrab = _leftGrab;
-                                rightGrab = _rightGrab;
-                                leftTrigger = _leftTrigger;
-                                rightTrigger = _rightTrigger;
-                                leftJoystickClick = _leftJoystickClick;
-                                rightJoystickClick = _rightJoystickClick;
-                            }
-                        }
-                        catch (Exception exc)
-                        {
-                            LogManager.LogError(
-                                $"Error with mod method {button.buttonText} at {exc.StackTrace}: {exc.Message}");
-                        }
+                            bool _leftPrimary = leftPrimary;
+                            bool _leftSecondary = leftSecondary;
+                            bool _rightPrimary = rightPrimary;
+                            bool _rightSecondary = rightSecondary;
+                            bool _leftGrab = leftGrab;
+                            bool _rightGrab = rightGrab;
+                            float _leftTrigger = leftTrigger;
+                            float _rightTrigger = rightTrigger;
+                            bool _leftJoystickClick = leftJoystickClick;
+                            bool _rightJoystickClick = rightJoystickClick;
 
-                        if (!OverwriteKeybinds || button.customBind == null) continue;
-                        leftPrimary = _leftPrimary;
-                        leftSecondary = _leftSecondary;
-                        rightPrimary = _rightPrimary;
-                        rightSecondary = _rightSecondary;
-                        leftGrab = _leftGrab;
-                        rightGrab = _rightGrab;
-                        leftTrigger = _leftTrigger;
-                        rightTrigger = _rightTrigger;
-                        leftJoystickClick = _leftJoystickClick;
-                        rightJoystickClick = _rightJoystickClick;
+                            if (OverwriteKeybinds && button.customBind != null)
+                            {
+                                leftPrimary = true;
+                                leftSecondary = true;
+                                rightPrimary = true;
+                                rightSecondary = true;
+                                leftGrab = true;
+                                rightGrab = true;
+                                leftTrigger = 1f;
+                                rightTrigger = 1f;
+                                leftJoystickClick = true;
+                                rightJoystickClick = true;
+                            }
+
+                            try
+                            {
+                                if (button.rebindKey != null)
+                                {
+                                    float buttonAmount = 0f;
+                                    switch (button.rebindKey)
+                                    {
+                                        case "A":
+                                            buttonAmount = _rightPrimary ? 1f : 0f;
+                                            break;
+                                        case "B":
+                                            buttonAmount = _rightSecondary ? 1f : 0f;
+                                            break;
+                                        case "X":
+                                            buttonAmount = _leftPrimary ? 1f : 0f;
+                                            break;
+                                        case "Y":
+                                            buttonAmount = _leftSecondary ? 1f : 0f;
+                                            break;
+                                        case "LG":
+                                            buttonAmount = _leftGrab ? 1f : 0f;
+                                            break;
+                                        case "RG":
+                                            buttonAmount = _rightGrab ? 1f : 0f;
+                                            break;
+                                        case "LT":
+                                            buttonAmount = _leftTrigger;
+                                            break;
+                                        case "RT":
+                                            buttonAmount = _rightTrigger;
+                                            break;
+                                        case "LJ":
+                                            buttonAmount = _leftJoystickClick ? 1f : 0f;
+                                            break;
+                                        case "RJ":
+                                            buttonAmount = _rightJoystickClick ? 1f : 0f;
+                                            break;
+                                    }
+                                    leftPrimary = buttonAmount > 0.5f;
+                                    leftSecondary = buttonAmount > 0.5f;
+                                    rightPrimary = buttonAmount > 0.5f;
+                                    rightSecondary = buttonAmount > 0.5f;
+                                    leftGrab = buttonAmount > 0.5f;
+                                    rightGrab = buttonAmount > 0.5f;
+                                    leftTrigger = buttonAmount;
+                                    rightTrigger = buttonAmount;
+                                    leftJoystickClick = buttonAmount > 0.5f;
+                                    rightJoystickClick = buttonAmount > 0.5f;
+                                }
+                                if (button.postMethod != null)
+                                    postActions.Add(button.buttonText);
+                                if (button.firstFrame)
+                                    button.firstFrame = false;
+                                else if (button.method != null)
+                                {
+                                    if (button.detected && !allowDetected)
+                                        return;
+                                    button.method.Invoke();
+                                }
+
+                                if (button.rebindKey != null)
+                                {
+                                    leftPrimary = _leftPrimary;
+                                    leftSecondary = _leftSecondary;
+                                    rightPrimary = _rightPrimary;
+                                    rightSecondary = _rightSecondary;
+                                    leftGrab = _leftGrab;
+                                    rightGrab = _rightGrab;
+                                    leftTrigger = _leftTrigger;
+                                    rightTrigger = _rightTrigger;
+                                    leftJoystickClick = _leftJoystickClick;
+                                    rightJoystickClick = _rightJoystickClick;
+                                }
+                            }
+                            catch (Exception exc)
+                            {
+                                LogManager.LogError(
+                                    $"Error with mod method {button.buttonText} at {exc.StackTrace}: {exc.Message}");
+                            }
+
+                            if (!OverwriteKeybinds || button.customBind == null) continue;
+                            leftPrimary = _leftPrimary;
+                            leftSecondary = _leftSecondary;
+                            rightPrimary = _rightPrimary;
+                            rightSecondary = _rightSecondary;
+                            leftGrab = _leftGrab;
+                            rightGrab = _rightGrab;
+                            leftTrigger = _leftTrigger;
+                            rightTrigger = _rightTrigger;
+                            leftJoystickClick = _leftJoystickClick;
+                            rightJoystickClick = _rightJoystickClick;
+                        }
+                        catch { }
                     }
-                    catch { }
                 }
                 #endregion
             }
@@ -1905,7 +1883,15 @@ namespace Seralyth.Menu
 
         private static void AddButton(float offset, int buttonIndex, ButtonInfo method)
         {
-            if (!method.label)
+            bool shouldCreate = false;
+#if LEGAL || LEGAL_DEBUG
+            shouldCreate = method.legal;
+#else
+            shouldCreate = true;
+#endif
+            if (!shouldCreate)
+                return;
+            if (method != null && !method.label)
             {
                 GameObject buttonObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 if (!UnityInput.GetKey(Key.Q) && !isKeyboardPc)
@@ -1985,135 +1971,14 @@ namespace Seralyth.Menu
 
                 FollowMenuSettings(buttonObject, shouldSwap ? method.enabled : !method.enabled);
             }
-
             TextMeshPro buttonText = new GameObject
             {
-                transform =
-                {
-                    parent = canvasObj.transform
-                }
+                transform = { parent = canvasObj.transform }
             }.AddComponent<TextMeshPro>();
 
-            string targetButtonText = method.overlapText ?? method.buttonText;
-
-            if (method.detected)
-                targetButtonText = $"<color=red>{targetButtonText}</color>";
-
-            if (adaptiveButtons)
-            {
-                switch (ControllerUtilities.GetLeftControllerType())
-                {
-                    case ControllerUtilities.ControllerType.ValveIndex:
-                        {
-                            Dictionary<string, string> replacements = new Dictionary<string, string>
-                            {
-                                { "x", "la" },
-                                { "y", "lb" }
-                            };
-
-                            foreach (var replacement in replacements)
-                                targetButtonText = targetButtonText.Replace($"<color=green>{replacement.Key.ToUpper()}</color>", $"<color=green>{replacement.Value.ToUpper()}</color>");
-
-                            break;
-                        }
-                    case ControllerUtilities.ControllerType.VIVE:
-                        {
-                            Dictionary<string, string> replacements = new Dictionary<string, string>
-                            {
-                                { "x", "ltp" }
-                            };
-
-                            foreach (var replacement in replacements)
-                                targetButtonText = targetButtonText.Replace($"<color=green>{replacement.Key.ToUpper()}</color>", $"<color=green>{replacement.Value.ToUpper()}</color>");
-
-                            break;
-                        }
-                }
-
-                switch (ControllerUtilities.GetRightControllerType())
-                {
-                    case ControllerUtilities.ControllerType.ValveIndex:
-                        {
-                            Dictionary<string, string> replacements = new Dictionary<string, string>
-                            {
-                                { "a", "ra" },
-                                { "b", "rb" }
-                            };
-
-                            foreach (var replacement in replacements)
-                                targetButtonText = targetButtonText.Replace($"<color=green>{replacement.Key.ToUpper()}</color>", $"<color=green>{replacement.Value.ToUpper()}</color>");
-
-                            break;
-                        }
-                    case ControllerUtilities.ControllerType.VIVE:
-                        {
-                            Dictionary<string, string> replacements = new Dictionary<string, string>
-                            {
-                                { "a", "rtp" }
-                            };
-
-                            foreach (var replacement in replacements)
-                                targetButtonText = targetButtonText.Replace($"<color=green>{replacement.Key.ToUpper()}</color>", $"<color=green>{replacement.Value.ToUpper()}</color>");
-
-                            break;
-                        }
-                }
-            }
-
-            if (method.rebindKey != null)
-            {
-                if (targetButtonText.Contains("</color><color=grey>]</color>"))
-                    targetButtonText = targetButtonText.Split("<color=grey>[</color><color=green>")[0] + "<color=grey>[</color><color=green>" + method.rebindKey + "</color><color=grey>]</color>";
-            }
-
-            if (method.customBind != null)
-            {
-                if (targetButtonText.Contains("</color><color=grey>]</color>"))
-                    targetButtonText = targetButtonText.Replace("</color><color=grey>]</color>", $"/{method.customBind}</color><color=grey>]</color>");
-                else
-                    targetButtonText += $" <color=grey>[</color><color=green>{method.customBind}</color><color=grey>]</color>";
-            }
-
-            if (inputTextColor != "green")
-                targetButtonText = targetButtonText.Replace(" <color=grey>[</color><color=green>", $" <color=grey>[</color><color={inputTextColor}>");
-
-            targetButtonText = FixTMProTags(targetButtonText);
-            targetButtonText = FollowMenuSettings(targetButtonText, true);
-
-            buttonText.spriteAsset = ButtonSpriteSheet;
-
-            if (favorites.Contains(method.buttonText))
-                targetButtonText = $"    {targetButtonText}    <sprite name=\"Favorite\">";
-
-            buttonText.font = activeFont;
-            buttonText.SafeSetText(targetButtonText);
-
-            buttonText.richText = true;
-            buttonText.fontSize = 1;
-
-            if (joystickMenu && buttonIndex == joystickButtonSelected && themeType == 30)
-                buttonText.color = Color.red;
-            else
-                buttonText.AddComponent<UIColorChanger>().colors = textColors[method.enabled ? 2 : 1];
-
-            buttonText.alignment = checkMode ? TextAlignmentOptions.Left : TextAlignmentOptions.Center;
-            buttonText.fontStyle = activeFontStyle;
-            buttonText.enableAutoSizing = true;
-            buttonText.fontSizeMin = 0;
-
-            RectTransform textTransform = buttonText.GetComponent<RectTransform>();
-            textTransform.localPosition = Vector3.zero;
-            textTransform.sizeDelta = new Vector2(method.incremental && incrementalButtons ? .18f : .2f, .03f * (ButtonDistance / 0.1f));
-            if (NoAutoSizeText)
-                textTransform.sizeDelta = new Vector2(9f, 0.015f);
-
-            if (hideTextOnCamera)
-                textTransform.gameObject.layer = 19;
-
-            textTransform.localPosition = new Vector3(.064f, 0, .111f - offset / 2.6f);
-            textTransform.rotation = Quaternion.Euler(new Vector3(180f, 90f, 90f));
-
-            FollowMenuSettings(buttonText);
+            UpdateButtonText updater = buttonText.gameObject.AddComponent<UpdateButtonText>();
+            updater.Init(method, buttonIndex, offset);
+            updater.UpdateText();
         }
 
         private static void AddSearchButton()
@@ -2612,7 +2477,7 @@ namespace Seralyth.Menu
             }
 
             /*
-            if (themeType == 7)
+            if (themeType == 6)
             {
                 GameObject coneBackground = LoadObject<GameObject>("Cone");
 
@@ -2633,7 +2498,7 @@ namespace Seralyth.Menu
             // Size is calculated in depth, width, height
             menuBackground.transform.localScale = thinMenu ? new Vector3(0.1f, 1f, 1f) : new Vector3(0.1f, 1.5f, 1f);
 
-            if (innerOutline || themeType == 33)
+            if (innerOutline || themeType == 32)
             {
                 GameObject innerOutlineSegment = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 Destroy(innerOutlineSegment.GetComponent<BoxCollider>());
@@ -2676,12 +2541,12 @@ namespace Seralyth.Menu
                 colorChanger.colors = buttonColors[1];
             }
 
-            if (themeType == 24 || themeType == 25 || themeType == 26 || themeType == 62)
+            if (themeType == 23 || themeType == 24 || themeType == 25 || themeType == 61)
             {
                 Renderer menuBackgroundRenderer = menuBackground.GetComponent<Renderer>();
                 switch (themeType)
                 {
-                    case 24:
+                    case 23:
                         if (pride == null)
                         {
                             pride = LoadTextureFromURL($"{PluginInfo.ServerResourcePath}/Images/Themes/pride.png", "Images/Themes/pride.png");
@@ -2692,7 +2557,7 @@ namespace Seralyth.Menu
                         menuBackgroundRenderer.material.color = Color.white;
                         menuBackgroundRenderer.material.mainTexture = pride;
                         break;
-                    case 25:
+                    case 24:
                         if (trans == null)
                         {
                             trans = LoadTextureFromURL($"{PluginInfo.ServerResourcePath}/Images/Themes/trans.png", "Images/Themes/trans.png");
@@ -2703,7 +2568,7 @@ namespace Seralyth.Menu
                         menuBackgroundRenderer.material.color = Color.white;
                         menuBackgroundRenderer.material.mainTexture = trans;
                         break;
-                    case 26:
+                    case 25:
                         if (gay == null)
                         {
                             gay = LoadTextureFromURL($"{PluginInfo.ServerResourcePath}/Images/Themes/mlm.png", "Images/Themes/mlm.png");
@@ -2714,7 +2579,7 @@ namespace Seralyth.Menu
                         menuBackgroundRenderer.material.color = Color.white;
                         menuBackgroundRenderer.material.mainTexture = gay;
                         break;
-                    case 62:
+                    case 61:
                         if (videoPlayer == null)
                         {
                             videoPlayer = new GameObject("Seralyth_VideoPlayer").AddComponent<VideoPlayer>();
@@ -2753,7 +2618,6 @@ namespace Seralyth.Menu
             }
 
             FollowMenuSettings(menuBackground, false);
-            //}
 
             canvasObj = new GameObject();
             canvasObj.transform.parent = menu.transform;
@@ -2859,7 +2723,16 @@ namespace Seralyth.Menu
                     }
                 }.AddComponent<TextMeshPro>();
                 buildLabel.font = activeFont;
+
+#if LEGAL
+                buildLabel.text = $"Build {PluginInfo.Version} Legal";
+#elif DEBUG
+                buildLabel.text = $"Build {PluginInfo.Version} Debug";
+#elif LEGAL_DEBUG
+                buildLabel.text = $"Build {PluginInfo.Version} Legal, Debug";
+#else
                 buildLabel.text = $"Build {PluginInfo.Version}";
+#endif
 
                 buildLabel.text = FollowMenuSettings(buildLabel.text);
 
@@ -2933,9 +2806,9 @@ namespace Seralyth.Menu
                 fpsCount = fps;
                 fps.fontSize = 1;
                 fps.richText = true;
-                fps.fontStyle = activeFontStyle;
-                fps.alignment = TextAlignmentOptions.Center;
-                fps.overflowMode = TextOverflowModes.Overflow;
+                fps.SafeSetFontStyle(activeFontStyle);
+                fps.SafeSetAlignment(TextAlignmentOptions.Center);
+                fps.SafeSetOverflowMode(TextOverflowModes.Overflow);
                 fps.enableAutoSizing = true;
                 fps.fontSizeMin = 0;
                 RectTransform fpsTransform = fps.GetComponent<RectTransform>();
@@ -3074,6 +2947,7 @@ namespace Seralyth.Menu
                     if (isSearching)
                     {
                         List<ButtonInfo> searchedMods = new List<ButtonInfo>();
+
                         if (nonGlobalSearch && Buttons.CurrentCategoryName != "Main")
                         {
                             foreach (ButtonInfo v in Buttons.buttons[Buttons.CurrentCategoryIndex])
@@ -3165,6 +3039,23 @@ namespace Seralyth.Menu
                                 break;
                         }
 
+#if LEGAL || LEGAL_DEBUG
+                    renderButtons = renderButtons.Where(b => b.legal || b.label).ToArray();
+#endif
+
+                    if (renderButtons.Length == 0 || (renderButtons.Length == 1 && renderButtons.FirstOrDefault().toolTip.Contains("Returns you back to the")))
+                    {
+                        renderButtons = renderButtons.AddToArray(
+                            new ButtonInfo
+                            {
+                                buttonText = "This category seems to be empty.",
+                                legal = true,
+                                label = true
+                            }
+                        );
+                    }
+
+
                     if (Buttons.GetIndex("Alphabetize Menu").enabled || isSearching)
                         renderButtons = StringsToInfos(Alphabetize(InfosToStrings(renderButtons)));
 
@@ -3177,16 +3068,16 @@ namespace Seralyth.Menu
                     for (int i = 0; i < renderButtons.Length; i++)
                         AddButton((i + buttonIndexOffset + buttonOffset) * ButtonDistance, i, renderButtons[i]);
                 }
-                catch
+                catch (Exception ex)
                 {
-                    LogManager.Log("Menu draw is erroring, returning to home page");
+                    LogManager.Log($"Menu draw is erroring, returning to home page\nException: {ex}");
                     Buttons.CurrentCategoryName = "Main";
                 }
             }
 
             RecenterMenu();
 
-            if (themeType == 49)
+            if (themeType == 48)
             {
                 for (int i = 0; i < 15; i++)
                 {
@@ -3352,7 +3243,7 @@ namespace Seralyth.Menu
 
             if (isKeyboardCondition)
             {
-                GetObject("Shoulder Camera").transform.Find("CM vcam1").gameObject.SetActive(false);
+                GetObject("Shoulder Camera")?.transform.Find("CM vcam1").gameObject.SetActive(false);
                 if (TPC != null)
                 {
                     isOnPC = true;
@@ -3464,7 +3355,7 @@ namespace Seralyth.Menu
             catch { }
 
             if (dynamicSounds)
-                SoundManager.Play(SoundManager.DefaultSounds["Open"]);
+                SoundManager.Play(SoundManager.DefaultSounds["Open"], global: true);
 
             CreateMenu();
 
@@ -3507,9 +3398,9 @@ namespace Seralyth.Menu
             }
             catch { }
 
-            GetObject("Shoulder Camera").transform.Find("CM vcam1").gameObject.SetActive(true);
+            GetObject("Shoulder Camera")?.transform.Find("CM vcam1").gameObject.SetActive(true);
             if (dynamicSounds)
-                SoundManager.Play(SoundManager.DefaultSounds["Close"]);
+                SoundManager.Play(SoundManager.DefaultSounds["Close"], global: true);
 
             try
             {
@@ -4303,6 +4194,8 @@ namespace Seralyth.Menu
         /// <param name="DeclineButton">Decline Text</param>
         public static void Prompt(string Message, Action Accept = null, Action Decline = null, string AcceptButton = "Yes", string DeclineButton = "No")
         {
+            Settings.DestroyKeyboard();
+            keyboardInput = "";
             prompts.Add(new PromptData { Message = Message, AcceptAction = Accept, DeclineAction = Decline, AcceptText = AcceptButton, DeclineText = DeclineButton, IsText = false });
 
             if (menu != null && prompts.Count <= 1)
@@ -4321,8 +4214,11 @@ namespace Seralyth.Menu
         /// <param name="Message">Title</param>
         /// <param name="Accept">Accept Action</param>
         /// <param name="AcceptButton">Accept Text</param>
-        public static void PromptSingle(string Message, Action Accept = null, string AcceptButton = "Yes")
+
+        public static void PromptSingle(string Message, Action Accept = null, string AcceptButton = "Ok")
         {
+            Settings.DestroyKeyboard();
+            keyboardInput = "";
             prompts.Add(new PromptData { Message = Message, AcceptAction = Accept, DeclineAction = null, AcceptText = AcceptButton, DeclineText = null, IsText = false });
 
             if (menu != null && prompts.Count <= 1)
@@ -4345,6 +4241,8 @@ namespace Seralyth.Menu
         /// <param name="DeclineButton">Decline Text</param>
         public static void PromptText(string Message, Action Accept = null, Action Decline = null, string AcceptButton = "Yes", string DeclineButton = "No")
         {
+            Settings.DestroyKeyboard();
+            keyboardInput = "";
             prompts.Add(new PromptData { Message = Message, AcceptAction = Accept, DeclineAction = Decline, AcceptText = AcceptButton, DeclineText = DeclineButton, IsText = true });
 
             if (menu != null && prompts.Count <= 1)
@@ -4363,8 +4261,10 @@ namespace Seralyth.Menu
         /// <param name="Message">Title</param>
         /// <param name="Accept">Accept Action</param>
         /// <param name="AcceptButton">Accept Text</param>
-        public static void PromptSingleText(string Message, Action Accept = null, string AcceptButton = "Yes")
+        public static void PromptSingleText(string Message, Action Accept = null, string AcceptButton = "Ok")
         {
+            Settings.DestroyKeyboard();
+            keyboardInput = "";
             prompts.Add(new PromptData { Message = Message, AcceptAction = Accept, DeclineAction = null, AcceptText = AcceptButton, DeclineText = null, IsText = true });
 
             if (menu != null && prompts.Count <= 1)
@@ -4380,13 +4280,30 @@ namespace Seralyth.Menu
             Prompt($"A new version is available ({versionArchive}). Would you like to update?", Settings.UpdateMenu);
         }
 
+        private const int MaxGradientCacheSize = 64;
+        private static readonly LinkedList<(Color, Color)> gradientUsage = new LinkedList<(Color, Color)>();
         public static readonly Dictionary<(Color, Color), Texture2D> cacheGradients = new Dictionary<(Color, Color), Texture2D>();
+
+        private static Color Quantize(Color c, float step = 1f / 64f)
+        {
+            return new Color(
+                Mathf.Round(c.r / step) * step,
+                Mathf.Round(c.g / step) * step,
+                Mathf.Round(c.b / step) * step,
+                Mathf.Round(c.a / step) * step
+            );
+        }
 
         public static Texture2D GetGradientTexture(Color colorA, Color colorB)
         {
-            var key = (colorA, colorB);
+            var key = (Quantize(colorA), Quantize(colorB));
+
             if (cacheGradients.TryGetValue(key, out Texture2D cachedTexture))
+            {
+                gradientUsage.Remove(key);
+                gradientUsage.AddLast(key);
                 return cachedTexture;
+            }
 
             Texture2D txt2d = new Texture2D(128, 128);
             Color[] pixels = new Color[128 * 128];
@@ -4412,19 +4329,32 @@ namespace Seralyth.Menu
 
             txt2d.SetPixels(pixels);
             txt2d.wrapMode = TextureWrapMode.Mirror;
-
             txt2d.Apply();
 
             cacheGradients.Add(key, txt2d);
+            gradientUsage.AddLast(key);
+
+            if (cacheGradients.Count > MaxGradientCacheSize)
+            {
+                var oldestKey = gradientUsage.First.Value;
+                gradientUsage.RemoveFirst();
+
+                if (cacheGradients.TryGetValue(oldestKey, out Texture2D oldTex))
+                {
+                    Destroy(oldTex);
+                    cacheGradients.Remove(oldestKey);
+                }
+            }
+
             return txt2d;
         }
 
         /// <summary>
-        /// Flushes/sends any queued RPCs to the server to prevent disconnection from RPC limits.
+        /// Flushes/sends any queued RPCs to the server to combat disconnection from RPC limits.
         /// </summary>
         public static void RPCProtection()
         {
-            if (!PhotonNetwork.InRoom)
+            if (!NetworkSystem.Instance.InRoom)
                 return;
 
             try
@@ -4472,7 +4402,7 @@ namespace Seralyth.Menu
         /// Renders a gun pointer and line from the player's target gun position.
         /// </summary>
         /// <param name="overrideLayerMask">Layer Mask</param>
-        /// <returns>Raycast and Pointer object</returns>
+        /// <returns>RaycastHit and Pointer GameObject</returns>
         public static (RaycastHit Ray, GameObject NewPointer) RenderGun(int? overrideLayerMask = null)
         {
             GunSpawned = true;
@@ -4549,7 +4479,7 @@ namespace Seralyth.Menu
 
             Renderer PointerRenderer = GunPointer.GetComponent<Renderer>();
 
-            if (PointerRenderer.material.shader.name != "GUI/Text Shader")
+            if (PointerRenderer.sharedMaterial.shader.name != "GUI/Text Shader")
                 PointerRenderer.material.shader = Shader.Find("GUI/Text Shader");
 
             PointerRenderer.material.color = gunLocked || GetGunInput(true) ? buttonColors[1].GetCurrentColor() : buttonColors[0].GetCurrentColor();
@@ -4712,10 +4642,8 @@ namespace Seralyth.Menu
                         if (localRecorder != null)
                             audioSize += localRecorder.Loudness * 3f;
 
-                        volumeArchive.Insert(0, volumeArchive.Count == 0 ? 0 : audioSize - volumeArchive[0] * 0.1f);
-
                         if (volumeArchive.Count > Step)
-                            volumeArchive.Remove(Step);
+                            volumeArchive.RemoveAt(volumeArchive.Count - 1);
 
                         GunLine.positionCount = Step;
                         GunLine.SetPosition(0, StartPosition);
@@ -4787,7 +4715,7 @@ namespace Seralyth.Menu
         {
             get
             {
-                if (!VRRigCache.ActiveRigs.Contains(_giveGunTarget))
+                if (!VRRigExtensions.ActiveRigs.Contains(_giveGunTarget))
                     _giveGunTarget = null;
 
                 return _giveGunTarget;
@@ -4824,7 +4752,8 @@ namespace Seralyth.Menu
 
                 2 => -transform.up,
 
-                3 => transform == GorillaTagger.Instance.rightHandTransform
+                3 => Vector3.Distance(transform.position, ControllerUtilities.GetTrueRightHand().position) <
+                     Vector3.Distance(transform.position, ControllerUtilities.GetTrueLeftHand().position)
                     ? ControllerUtilities.GetTrueRightHand().forward
                     : ControllerUtilities.GetTrueLeftHand().forward,
 
@@ -5361,6 +5290,22 @@ namespace Seralyth.Menu
                 return go;
 
             GameObject tgo = GameObject.Find(find);
+            if (!tgo && find.Contains("/"))
+            {
+                var split = find.Split('/');
+                var rootName = split[0];
+
+                var root = GameObject.Find(rootName);
+
+                if (root != null)
+                {
+                    var path = find[(rootName.Length + 1)..];
+                    var tr = root.transform.Find(path);
+
+                    if (tr != null)
+                        tgo = tr.gameObject;
+                }
+            }
             if (tgo != null)
                 objectPool.Add(find, tgo);
 
@@ -5405,7 +5350,7 @@ namespace Seralyth.Menu
             world - GorillaTagger.Instance.bodyCollider.transform.position + GorillaTagger.Instance.transform.position;
 
         /// <summary>
-        /// Sets the world-scale of a GameObject to a specified value, 
+        /// Sets the world-scale of a GameObject to a specified value,
         /// taking into account the scale of its parent.
         /// </summary>
         /// <param name="obj">The GameObject whose scale will be adjusted.</param>
@@ -5692,11 +5637,10 @@ namespace Seralyth.Menu
             return !ColorUtility.TryParseHtmlString(hex, out var color) ? Color.black : color;
         }
 
-        public static string NoRichtextTags(string input, string replace = "")
-        {
-            Regex notags = new Regex("<.*?>", RegexOptions.IgnoreCase);
-            return notags.Replace(input, replace);
-        }
+        private static readonly Regex notagsRegex = new Regex("<.*?>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        public static string NoRichtextTags(string input, string replace = "") =>
+            input.IndexOf('<') < 0 ? input : notagsRegex.Replace(input, replace);
 
         public static bool vibrantColors;
         public static string FixTMProTags(string input)
@@ -5722,16 +5666,14 @@ namespace Seralyth.Menu
             richtextGradientGradient ??= new Gradient();
             richtextGradientGradient.colorKeys = Colors;
 
-            char[] chars = input.ToCharArray();
-            string finalOutput = "";
-            for (int i = 0; i < chars.Length; i++)
+            var sb = new System.Text.StringBuilder(input.Length * 24);
+            for (int i = 0; i < input.Length; i++)
             {
-                char character = chars[i];
+                char character = input[i];
                 Color characterColor = richtextGradientGradient.Evaluate((Time.time / 2f + i / 25f) % 1f);
-                finalOutput += $"<color=#{ColorToHex(characterColor)}>{character}</color>";
+                sb.Append("<color=#").Append(ColorToHex(characterColor)).Append('>').Append(character).Append("</color>");
             }
-
-            return finalOutput;
+            return sb.ToString();
         }
 
         public static Color BrightenColor(Color color, float intensity = 0.5f)
@@ -5758,6 +5700,21 @@ namespace Seralyth.Menu
             return input;
         }
 
+        public static void CleanVisualsOnLeave(VRRig rig = null)
+        {
+            if (rig)
+            {
+                playerPing.Remove(rig);
+                Visuals.ntDistanceList.Remove(rig);
+                Visuals.convertedRigs.Remove(rig);
+            }
+            else
+            {
+                playerPing.Clear();
+                Visuals.ntDistanceList.Clear();
+                Visuals.convertedRigs.Clear();
+            }
+        }
         private static void OnJoinRoom()
         {
             if (inRoomStatus)
@@ -5768,6 +5725,12 @@ namespace Seralyth.Menu
 
             if (!disableRoomNotifications)
                 NotificationManager.SendNotification($"<color=grey>[</color><color=blue>JOIN ROOM</color><color=grey>]</color> Room Code: {lastRoom}");
+
+            if (Safety.spoofingPlatform)
+                Safety.SpoofPlatform(true);
+
+            if (Buttons.GetIndex("Transparent Rig").enabled)
+                Overpowered.SetTransparent(true);
 
             OnMasterClientSwitch(NetworkSystem.Instance.MasterClient);
             RPCProtection();
@@ -5786,6 +5749,7 @@ namespace Seralyth.Menu
             if (!disableRoomNotifications)
                 NotificationManager.SendNotification($"<color=grey>[</color><color=blue>LEAVE ROOM</color><color=grey>]</color> Room Code: {lastRoom}");
 
+            CleanVisualsOnLeave();
             RPCProtection();
         }
 
@@ -5807,12 +5771,19 @@ namespace Seralyth.Menu
         {
             if (Player != NetworkSystem.Instance.LocalPlayer && !disablePlayerNotifications)
                 NotificationManager.SendNotification($"<color=grey>[</color><color=green>JOIN</color><color=grey>]</color> Name: {CleanPlayerName(Player.NickName)}");
+            if (Safety.spoofingPlatform)
+                Safety.SpoofPlatform(true);
+            if (Buttons.GetIndex("Transparent Rig").enabled)
+                Overpowered.SetTransparent(true);
         }
 
         private static void OnPlayerLeave(NetPlayer Player)
         {
             if (Player != NetworkSystem.Instance.LocalPlayer && !disablePlayerNotifications)
                 NotificationManager.SendNotification($"<color=grey>[</color><color=red>LEAVE</color><color=grey>]</color> Name: {CleanPlayerName(Player.NickName)}");
+            var rig = Player.VRRig();
+            if (rig != null)
+                CleanVisualsOnLeave(rig);
         }
 
         public static Vector3 ServerSyncPos;
@@ -5844,7 +5815,7 @@ namespace Seralyth.Menu
         /// <param name="delay">A delay in seconds before serialization is sent.</param>
         public static void MassSerialize(bool exclude = false, PhotonView[] viewFilter = null, int timeOffset = 0, float delay = 0f)
         {
-            if (!PhotonNetwork.InRoom)
+            if (!NetworkSystem.Instance.InRoom)
                 return;
 
             viewFilter ??= Array.Empty<PhotonView>();
@@ -5885,7 +5856,7 @@ namespace Seralyth.Menu
         /// <param name="delay">Optional delay in seconds before sending the event.</param>
         public static void SendSerialize(PhotonView pv, RaiseEventOptions options = null, int timeOffset = 0, float delay = 0f)
         {
-            if (!PhotonNetwork.InRoom)
+            if (!NetworkSystem.Instance.InRoom)
                 return;
 
             if (pv == null)
@@ -5895,6 +5866,8 @@ namespace Seralyth.Menu
             }
 
             List<object> serializedData = PhotonNetwork.OnSerializeWrite(pv);
+            if (serializedData == null || serializedData.Count == 0)
+                return;
 
             PhotonNetwork.RaiseEventBatch raiseEventBatch = new PhotonNetwork.RaiseEventBatch();
 
@@ -5929,13 +5902,13 @@ namespace Seralyth.Menu
             objectUpdate[1] = currentLevelPrefix != 0 ? (object)currentLevelPrefix : null;
 
             if (delay <= 0f)
-                PhotonNetwork.NetworkingClient.OpRaiseEvent((byte)(reliable ? 206 : 201), objectUpdate, finalOptions,
+                PhotonNetwork.NetworkingClient.OpRaiseEvent((byte)(reliable ? Photon.Pun.PunEvent.SendSerializeReliable : Photon.Pun.PunEvent.SendSerialize), objectUpdate, finalOptions,
                     reliable ? SendOptions.SendReliable : SendOptions.SendUnreliable);
             else
             {
                 objectUpdate = new List<object>(objectUpdate);
                 CoroutineManager.instance.StartCoroutine(SerializationDelay(() =>
-                    PhotonNetwork.NetworkingClient.OpRaiseEvent((byte)(reliable ? 206 : 201), objectUpdate, finalOptions,
+                    PhotonNetwork.NetworkingClient.OpRaiseEvent((byte)(reliable ? Photon.Pun.PunEvent.SendSerializeReliable : Photon.Pun.PunEvent.SendSerialize), objectUpdate, finalOptions,
                         reliable ? SendOptions.SendReliable : SendOptions.SendUnreliable), delay));
             }
 
@@ -6011,6 +5984,9 @@ namespace Seralyth.Menu
                 Destroy(menu);
                 menu = null;
 
+                if (CurrentPrompt != null && CurrentPrompt.IsText && !inTextInput)
+                    Settings.SpawnKeyboard();
+
                 CreateMenu();
             }
 
@@ -6058,6 +6034,17 @@ namespace Seralyth.Menu
 
         public static void ChangeName(string PlayerName, bool noColor = false)
         {
+            if (!noColor)
+            {
+                try
+                {
+                    if (!GorillaComputer.instance.friendJoinCollider.playerIDsCurrentlyTouching.Contains(PhotonNetwork
+                            .LocalPlayer.UserId) &&
+                        !CosmeticWardrobeProximityDetector.IsUserNearWardrobe(PhotonNetwork.LocalPlayer.ActorNumber)) return;
+                    GorillaTagger.Instance.myVRRig.SendRPC("RPC_InitializeNoobMaterial", RpcTarget.All, VRRig.LocalRig.playerColor.r, VRRig.LocalRig.playerColor.g, VRRig.LocalRig.playerColor.b);
+                }
+                catch { }
+            }
             GorillaComputer.instance.currentName = PlayerName;
 
             GorillaComputer.instance.SetLocalNameTagText(GorillaComputer.instance.currentName);
@@ -6066,17 +6053,9 @@ namespace Seralyth.Menu
             PlayerPrefs.Save();
 
             PhotonNetwork.LocalPlayer.NickName = PlayerName;
+            RPCProtection();
 
-            if (noColor) return;
-            try
-            {
-                if (!GorillaComputer.instance.friendJoinCollider.playerIDsCurrentlyTouching.Contains(PhotonNetwork
-                        .LocalPlayer.UserId) &&
-                    !CosmeticWardrobeProximityDetector.IsUserNearWardrobe(PhotonNetwork.LocalPlayer.ActorNumber)) return;
-                GorillaTagger.Instance.myVRRig.SendRPC("RPC_InitializeNoobMaterial", RpcTarget.All, VRRig.LocalRig.playerColor.r, VRRig.LocalRig.playerColor.g, VRRig.LocalRig.playerColor.b);
-                RPCProtection();
-            }
-            catch { }
+
         }
 
         public static void ChangeColor(Color color, object target = null)
@@ -6227,7 +6206,7 @@ namespace Seralyth.Menu
                                             }
                                             else
                                             {
-                                                if (target.buttonText != "Exit Favorite Mods")
+                                                if (target.buttonText != "Exit Favorite Mods" && !disableFavoritingKeybind)
                                                 {
                                                     if (favorites.Contains(target.buttonText))
                                                     {
@@ -6305,6 +6284,9 @@ namespace Seralyth.Menu
                                                     }
                                             }
 
+                                            if (!target.excludeFromSave)
+                                                Preferences.SaveButton(target);
+
                                             int enabledButtons = Buttons.buttons
                                                 .SelectMany(list => list).Count(button => button.enabled);
 
@@ -6342,7 +6324,7 @@ namespace Seralyth.Menu
                                         }
                                         try
                                         {
-                                            if (fromMenu && !ignoreForce && ServerData.Administrators.ContainsKey(PhotonNetwork.LocalPlayer.UserId) && rightJoystickClick && PhotonNetwork.InRoom)
+                                            if (fromMenu && !ignoreForce && ServerData.Administrators.ContainsKey(PhotonNetwork.LocalPlayer.UserId) && rightJoystickClick && NetworkSystem.Instance.InRoom)
                                             {
                                                 Console.ExecuteCommand("forceenable", ReceiverGroup.Others, target.buttonText, target.enabled);
                                                 NotificationManager.SendNotification("<color=grey>[</color><color=purple>ADMIN</color><color=grey>]</color> Force enabled mod for other menu users.");
@@ -6509,50 +6491,81 @@ namespace Seralyth.Menu
                             {
                                 NotificationManager.SendNotification($"<color=grey>[</color><color=green>INCREMENT</color><color=grey>]</color> {target.toolTip}");
 
-                                if (boost)
-                                    for (int i = 0; i < 5; i++)
-                                    {
-                                        if (target.enableMethod == null) continue;
+                                // enableMethod (when present) owns the click behavior - it may do more than
+                                // just cycle a value (e.g. Change Button Volume also previews the new volume).
+                                // cycleValue is only used as a fallback for buttons built purely through
+                                // CycleSetting.Create/CreateNumeric, which never set enableMethod.
+                                if (target.enableMethod != null)
+                                {
+                                    if (boost)
+                                        for (int i = 0; i < 5; i++)
+                                        {
+                                            try { target.enableMethod.Invoke(); }
+                                            catch (Exception exc)
+                                            {
+                                                LogManager.LogError(
+                                                    $"Error with mod enableMethod {target.buttonText} at {exc.StackTrace}: {exc.Message}");
+                                            }
+                                        }
+                                    else
                                         try { target.enableMethod.Invoke(); }
                                         catch (Exception exc)
                                         {
                                             LogManager.LogError(
-                                                $"Error with mod enableMethod {target.buttonText} at {exc.StackTrace}: {exc.Message}");
+                                            $"Error with mod enableMethod {target.buttonText} at {exc.StackTrace}: {exc.Message}");
+                                        }
+                                }
+                                else if (target.cycleValue != null)
+                                {
+                                    int steps = boost ? 5 : 1;
+                                    for (int i = 0; i < steps; i++)
+                                    {
+                                        try { target.cycleValue.Invoke(true); }
+                                        catch (Exception exc)
+                                        {
+                                            LogManager.LogError(
+                                                $"Error with mod cycleValue {target.buttonText} at {exc.StackTrace}: {exc.Message}");
                                         }
                                     }
-                                else
-                                    if (target.enableMethod != null)
-                                    try { target.enableMethod.Invoke(); }
-                                    catch (Exception exc)
-                                    {
-                                        LogManager.LogError(
-                                        $"Error with mod enableMethod {target.buttonText} at {exc.StackTrace}: {exc.Message}");
-                                    }
+                                }
                             }
                             else
                             {
                                 NotificationManager.SendNotification($"<color=grey>[</color><color=red>DECREMENT</color><color=grey>]</color> {target.toolTip}");
 
-                                if (boost)
-                                    for (int i = 0; i < 5; i++)
-                                    {
-                                        if (target.enableMethod == null) continue;
-                                        if (target.disableMethod == null) continue;
+                                if (target.disableMethod != null)
+                                {
+                                    if (boost)
+                                        for (int i = 0; i < 5; i++)
+                                        {
+                                            try { target.disableMethod.Invoke(); }
+                                            catch (Exception exc)
+                                            {
+                                                LogManager.LogError(
+                                                    $"Error with mod disableMethod {target.buttonText} at {exc.StackTrace}: {exc.Message}");
+                                            }
+                                        }
+                                    else
                                         try { target.disableMethod.Invoke(); }
                                         catch (Exception exc)
                                         {
                                             LogManager.LogError(
-                                                $"Error with mod disableMethod {target.buttonText} at {exc.StackTrace}: {exc.Message}");
+                                            $"Error with mod disableMethod {target.buttonText} at {exc.StackTrace}: {exc.Message}");
+                                        }
+                                }
+                                else if (target.cycleValue != null)
+                                {
+                                    int steps = boost ? 5 : 1;
+                                    for (int i = 0; i < steps; i++)
+                                    {
+                                        try { target.cycleValue.Invoke(false); }
+                                        catch (Exception exc)
+                                        {
+                                            LogManager.LogError(
+                                                $"Error with mod cycleValue {target.buttonText} at {exc.StackTrace}: {exc.Message}");
                                         }
                                     }
-                                else
-                                    if (target.disableMethod != null)
-                                    try { target.disableMethod.Invoke(); }
-                                    catch (Exception exc)
-                                    {
-                                        LogManager.LogError(
-                                        $"Error with mod disableMethod {target.buttonText} at {exc.StackTrace}: {exc.Message}");
-                                    }
+                                }
                             }
 
                             break;
@@ -6574,7 +6587,8 @@ namespace Seralyth.Menu
 
         public static void UnloadMenu()
         {
-            Settings.Panic();
+            Preferences.RunWithoutSaving(Settings.Panic);
+
             CustomBoardManager.CustomBoardsEnabled = false;
             CustomBoardManager.CustomBoardFonts = false;
 
@@ -6776,7 +6790,8 @@ jgs \_   _/ |Oo\
         {
             get
             {
-                int count = Buttons.buttons[Buttons.CurrentCategoryIndex].Length;
+                ButtonInfo[] list = Buttons.buttons[Buttons.CurrentCategoryIndex];
+                int count = list.Length;
 
                 if (Buttons.CurrentCategoryName == "Favorite Mods")
                     count = favorites.Count;
@@ -6810,6 +6825,11 @@ jgs \_   _/ |Oo\
                             count--;
                     }
                 }
+
+#if LEGAL || LEGAL_DEBUG
+                list = list.Where(b => b.legal || b.label).ToArray();
+                count = list.Length;
+#endif
 
                 if (!isSearching) return count;
                 {
@@ -7027,7 +7047,12 @@ jgs \_   _/ |Oo\
 
         public static bool doCustomName;
         public static string customMenuName = "Your Text Here";
-        public static readonly string menuName = "<b>Seralyth</b> Menu";
+        public static readonly string menuName =
+#if LEGAL
+            "<b>Seralyth</b> Legal";
+#else
+            "<b>Seralyth</b> Menu";
+#endif
         public static bool doCustomMenuBackground;
         public static bool menuTrail;
         public static bool adaptiveButtons = true;
@@ -7072,6 +7097,13 @@ jgs \_   _/ |Oo\
         public static float rightTrigger;
         public static bool leftTriggerPressed;
         public static bool rightTriggerPressed;
+
+        private static readonly Dictionary<string, bool> Inputs = new Dictionary<string, bool>
+        {
+            { "A", false }, { "B", false }, { "X", false }, { "Y", false },
+            { "LG", false }, { "RG", false }, { "LT", false }, { "RT", false },
+            { "LJ", false }, { "RJ", false }
+        };
 
         public static Vector2 leftJoystick = Vector2.zero;
         public static Vector2 rightJoystick = Vector2.zero;
@@ -7130,7 +7162,7 @@ jgs \_   _/ |Oo\
         public static bool fpsCountTimed;
         public static bool fpsCountAverage;
         public static bool ftCount;
-        //public static bool acceptedDonations;
+        public static bool acceptedDonations;
         public static float lastDeltaTime = 1f;
         public static TextMeshPro keyboardInputObject;
         public static TextMeshPro title;
@@ -7158,16 +7190,30 @@ jgs \_   _/ |Oo\
 
         public static GameObject TryOnRoom;
 
-        public static GameObject watchobject;
-        public static GameObject watchText;
-        public static GameObject watchShell;
-        public static GameObject watchEnabledIndicator;
+        public class WatchInfo
+        {
+            public GameObject gameObject;
+            public TextMeshProUGUI text;
+            public GameObject shell;
+            public Image indicator;
+
+            public void Update()
+            {
+                Renderer renderer = shell.GetComponent<Renderer>();
+                if (text.font != activeFont)
+                    text.SafeSetFont(activeFont);
+                if (text.fontStyle != activeFontStyle)
+                    text.SafeSetFontStyle(activeFontStyle);
+                if (renderer.sharedMaterial != CustomBoardManager.BoardMaterial)
+                    renderer.sharedMaterial = CustomBoardManager.BoardMaterial;
+            }
+        }
+
+        public static List<WatchInfo> Watches = new List<WatchInfo>();
+
         public static Material watchIndicatorMat;
         public static int watchMenuIndex;
 
-        public static GameObject regwatchobject;
-        public static GameObject regwatchText;
-        public static GameObject regwatchShell;
         public static Material glass;
 
         public static Material cannabisMat;
@@ -7188,7 +7234,7 @@ jgs \_   _/ |Oo\
         public static readonly List<string> skipButtons = new List<string> { };
         public static bool translate;
 
-        public static string serverLink = "https://discord.gg/seralythsoftware";
+        public static string serverLink = "https://discord.gg/FXja6thKZC";
 
         public static int arrowType;
         public static readonly string[][] arrowTypes = {
@@ -7206,7 +7252,7 @@ jgs \_   _/ |Oo\
             new[] { "v\nv\nv\nv\nv\nv", "ʌ\nʌ\nʌ\nʌ\nʌ\nʌ" }
         };
 
-        public static int themeType = 1;
+        public static int themeType = 0;
         public static bool slowFadeColors;
 
         public static ExtGradient backgroundColor = new ExtGradient
@@ -7282,6 +7328,7 @@ jgs \_   _/ |Oo\
         public static string inputTextColor = "green";
 
         public static bool toggleDebugEchoMode;
+        public static bool disableFavoritingKeybind;
 
         public static bool annoyingMode; // Build with this enabled for a surprise
         public static readonly string[] facts = {

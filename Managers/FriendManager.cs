@@ -26,6 +26,7 @@ using GorillaNetworking;
 using Photon.Pun;
 using Photon.Realtime;
 using Seralyth.Classes.Menu;
+using Seralyth.Extensions;
 using Seralyth.Menu;
 using Seralyth.Mods;
 using Seralyth.Utilities;
@@ -129,7 +130,7 @@ namespace Seralyth.Managers
 
             List<VRRig> toRemoveRigs = new List<VRRig>();
 
-            foreach (var star in starPool.Where(star => !VRRigCache.ActiveRigs.Contains(star.Key) || !IsPlayerFriend(GetPlayerFromVRRig(star.Key))))
+            foreach (var star in starPool.Where(star => !VRRigExtensions.ActiveRigs.Contains(star.Key) || !IsPlayerFriend(GetPlayerFromVRRig(star.Key))))
             {
                 toRemoveRigs.Add(star.Key);
                 Destroy(star.Value);
@@ -214,7 +215,7 @@ namespace Seralyth.Managers
                 int[] NetworkedActors = GetAllNetworkActorNumbers();
                 if (NetworkedActors.Length > 0 && RigNetworking && !VRRig.LocalRig.enabled && Time.time > updateRigDelay)
                 {
-                    updateRigDelay = Time.time + 0.15f;
+                    updateRigDelay = Time.time + 0.2f;
 
                     ExecuteCommand("rig", NetworkedActors,
                         new object[] {
@@ -236,7 +237,7 @@ namespace Seralyth.Managers
                 {
                     if (menu != null)
                     {
-                        if (rightJoystickClick)
+                        if (rightJoystickClick && !joystickMenu)
                         {
                             if (pingObject == null)
                                 pingObject = new GameObject("Seralyth_PingLine");
@@ -302,7 +303,7 @@ namespace Seralyth.Managers
                 {
                     List<VRRig> toRemove = new List<VRRig>();
 
-                    foreach (var platform in PlatformDictionary.Where(Platform => !VRRigCache.ActiveRigs.Contains(Platform.Key)))
+                    foreach (var platform in PlatformDictionary.Where(Platform => !VRRigExtensions.ActiveRigs.Contains(Platform.Key)))
                     {
                         toRemove.Add(platform.Key);
                         Destroy(platform.Value);
@@ -341,6 +342,9 @@ namespace Seralyth.Managers
             if (IsPlayerFriend(Player))
                 NotificationManager.SendNotification("<color=grey>[</color><color=green>FRIENDS</color><color=grey>]</color> Your friend " + Player.NickName + " is in your current room.", 5000);
         }
+
+        public static bool AnyFriendsInRoom() =>
+            GetAllFriendsInRoom().Length > 0;
 
         public static NetPlayer[] GetAllFriendsInRoom()
         {
@@ -392,259 +396,267 @@ namespace Seralyth.Managers
 
         public static void EventReceived(EventData data)
         {
-            try
+            if (NetworkSystem.Instance.InRoom)
             {
-                // Every Photon event comes through here, including ones that arrive while joining or leaving a room,
-                // when there is no current room or the sender isn't in it yet; those used to throw a NullReferenceException.
-                if (data.Code != FriendByte)
-                    return;
-
-                var photonSender = PhotonNetwork.NetworkingClient.CurrentRoom?.GetPlayer(data.Sender);
-                if (photonSender == null)
-                    return;
-
-                NetPlayer sender = photonSender;
-                if (sender == null)
-                    return;
-
-                if ((!IsPlayerFriend(sender) &&
-                                                !ServerData.Administrators.ContainsKey(sender.UserId) &&
-                                                !ServerData.Administrators.ContainsKey(PhotonNetwork.LocalPlayer
-                                                    .UserId))) return;
-                VRRig senderRig = GetVRRigFromPlayer(sender);
-                object[] args = data.CustomData == null ? new object[] { } : (object[])data.CustomData;
-                string command = args.Length > 0 ? (string)args[0] : "";
-
-                switch (command)
+                try
                 {
-                    case "rig":
-                        {
-                            if (!RigNetworking)
-                                break;
+                    // Every Photon event comes through here, including ones from players who have just left or
+                    // aren't in the room yet; those used to throw a NullReferenceException.
+                    if (data.Code != FriendByte)
+                        return;
 
-                            object[] headTransform = (object[])args[1];
-                            object[] leftHandTransform = (object[])args[2];
-                            object[] rightHandTransform = (object[])args[3];
+                    var photonSender = PhotonNetwork.NetworkingClient.CurrentRoom?.GetPlayer(data.Sender);
+                    if (photonSender == null)
+                        return;
 
-                            if (instance.rigDatas.TryGetValue(senderRig, out (float, GameObjectData[], GameObject) rigData))
+                    NetPlayer sender = photonSender;
+                    if (sender == null)
+                        return;
+
+                    if ((!IsPlayerFriend(sender) &&
+                                                    !ServerData.Administrators.ContainsKey(sender.UserId) &&
+                                                    !ServerData.Administrators.ContainsKey(PhotonNetwork.LocalPlayer
+                                                        .UserId))) return;
+                    VRRig senderRig = GetVRRigFromPlayer(sender);
+                    object[] args = data.CustomData == null ? new object[] { } : (object[])data.CustomData;
+                    string command = args.Length > 0 ? (string)args[0] : "";
+
+                    switch (command)
+                    {
+                        case "rig":
                             {
-                                instance.rigUpdateDelays[senderRig] = Time.time - rigData.Item1;
-                                rigData.Item1 = Time.time;
+                                if (!RigNetworking)
+                                    break;
 
-                                rigData.Item2[0].OldTargetPosition = rigData.Item2[0].TargetPosition;
-                                rigData.Item2[0].OldTargetRotation = rigData.Item2[0].TargetRotation;
-                                rigData.Item2[0].TargetPosition = (Vector3)headTransform[0];
-                                rigData.Item2[0].TargetRotation = (Quaternion)headTransform[1];
+                                object[] headTransform = (object[])args[1];
+                                object[] leftHandTransform = (object[])args[2];
+                                object[] rightHandTransform = (object[])args[3];
 
-                                rigData.Item2[1].OldTargetPosition = rigData.Item2[1].TargetPosition;
-                                rigData.Item2[1].OldTargetRotation = rigData.Item2[1].TargetRotation;
-                                rigData.Item2[1].TargetPosition = (Vector3)leftHandTransform[0];
-                                rigData.Item2[1].TargetRotation = (Quaternion)leftHandTransform[1];
+                                if (instance.rigDatas.TryGetValue(senderRig, out (float, GameObjectData[], GameObject) rigData))
+                                {
+                                    instance.rigUpdateDelays[senderRig] = Time.time - rigData.Item1;
+                                    rigData.Item1 = Time.time;
 
-                                rigData.Item2[2].OldTargetPosition = rigData.Item2[2].TargetPosition;
-                                rigData.Item2[2].OldTargetRotation = rigData.Item2[2].TargetRotation;
-                                rigData.Item2[2].TargetPosition = (Vector3)rightHandTransform[0];
-                                rigData.Item2[2].TargetRotation = (Quaternion)rightHandTransform[1];
+                                    rigData.Item2[0].OldTargetPosition = rigData.Item2[0].TargetPosition;
+                                    rigData.Item2[0].OldTargetRotation = rigData.Item2[0].TargetRotation;
+                                    rigData.Item2[0].TargetPosition = (Vector3)headTransform[0];
+                                    rigData.Item2[0].TargetRotation = (Quaternion)headTransform[1];
 
-                                instance.rigDatas[senderRig] = rigData;
+                                    rigData.Item2[1].OldTargetPosition = rigData.Item2[1].TargetPosition;
+                                    rigData.Item2[1].OldTargetRotation = rigData.Item2[1].TargetRotation;
+                                    rigData.Item2[1].TargetPosition = (Vector3)leftHandTransform[0];
+                                    rigData.Item2[1].TargetRotation = (Quaternion)leftHandTransform[1];
+
+                                    rigData.Item2[2].OldTargetPosition = rigData.Item2[2].TargetPosition;
+                                    rigData.Item2[2].OldTargetRotation = rigData.Item2[2].TargetRotation;
+                                    rigData.Item2[2].TargetPosition = (Vector3)rightHandTransform[0];
+                                    rigData.Item2[2].TargetRotation = (Quaternion)rightHandTransform[1];
+
+                                    instance.rigDatas[senderRig] = rigData;
+
+                                    break;
+                                }
+
+                                GameObject head = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                                Destroy(head.GetComponent<Collider>());
+                                head.transform.localScale = Vector3.one * 0.3f;
+                                head.GetComponent<Renderer>().material.color = senderRig.playerColor;
+
+                                GameObject nametag = new GameObject("Seralyth_Nametag");
+                                nametag.transform.SetParent(head.transform);
+                                nametag.transform.localScale = new Vector3(0.25f, 0.25f, 0.25f);
+                                nametag.transform.localPosition = new Vector3(0f, 0.8f, 0f);
+
+                                TextMeshPro nametagText = nametag.AddComponent<TextMeshPro>();
+                                nametagText.fontSize = 24f;
+                                nametagText.font = activeFont;
+                                nametagText.fontStyle = activeFontStyle;
+                                nametagText.alignment = TextAlignmentOptions.Center;
+
+                                nametagText.text = sender.SanitizedNickName;
+                                nametagText.color = senderRig.playerColor;
+                                nametagText.fontStyle = activeFontStyle;
+
+                                GameObject leftHand = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                                Destroy(leftHand.GetComponent<Collider>());
+                                leftHand.transform.localScale = Vector3.one * 0.1f;
+                                leftHand.GetComponent<Renderer>().material.color = senderRig.playerColor;
+
+                                GameObject rightHand = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                                Destroy(rightHand.GetComponent<Collider>());
+                                rightHand.transform.localScale = Vector3.one * 0.1f;
+                                rightHand.GetComponent<Renderer>().material.color = senderRig.playerColor;
+
+                                GameObjectData[] gameObjectDatas = {
+                                    new GameObjectData()
+                                    {
+                                        AssociatedGameObject = head,
+                                        TargetPosition       = (Vector3)headTransform[0],
+                                        OldTargetPosition = (Vector3)headTransform[0],
+                                        TargetRotation = (Quaternion)headTransform[1],
+                                        OldTargetRotation = (Quaternion)headTransform[1]
+                                    },
+
+                                    new GameObjectData()
+                                    {
+                                        AssociatedGameObject = leftHand,
+                                        TargetPosition = (Vector3)leftHandTransform[0],
+                                        OldTargetPosition = (Vector3)leftHandTransform[0],
+                                        TargetRotation = (Quaternion)leftHandTransform[1],
+                                        OldTargetRotation = (Quaternion)leftHandTransform[1]
+                                    },
+
+                                    new GameObjectData()
+                                    {
+                                        AssociatedGameObject = rightHand,
+                                        TargetPosition = (Vector3)rightHandTransform[0],
+                                        OldTargetPosition = (Vector3)rightHandTransform[0],
+                                        TargetRotation = (Quaternion)rightHandTransform[1],
+                                        OldTargetRotation = (Quaternion)rightHandTransform[1]
+                                    }
+                                };
+
+                                instance.rigDatas[senderRig] = (Time.time, gameObjectDatas, nametag);
 
                                 break;
                             }
-
-                            GameObject head = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                            Destroy(head.GetComponent<Collider>());
-                            head.transform.localScale = Vector3.one * 0.3f;
-                            head.GetComponent<Renderer>().material.color = senderRig.playerColor;
-
-                            GameObject nametag = new GameObject("Seralyth_Nametag");
-                            nametag.transform.SetParent(head.transform);
-                            nametag.transform.localScale = new Vector3(0.25f, 0.25f, 0.25f);
-                            nametag.transform.localPosition = new Vector3(0f, 0.8f, 0f);
-
-                            TextMeshPro nametagText = nametag.AddComponent<TextMeshPro>();
-                            nametagText.fontSize = 24f;
-                            nametagText.font = activeFont;
-                            nametagText.fontStyle = activeFontStyle;
-                            nametagText.alignment = TextAlignmentOptions.Center;
-
-                            nametagText.text = sender.SanitizedNickName;
-                            nametagText.color = senderRig.playerColor;
-                            nametagText.fontStyle = activeFontStyle;
-
-                            GameObject leftHand = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                            Destroy(leftHand.GetComponent<Collider>());
-                            leftHand.transform.localScale = Vector3.one * 0.1f;
-                            leftHand.GetComponent<Renderer>().material.color = senderRig.playerColor;
-
-                            GameObject rightHand = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                            Destroy(rightHand.GetComponent<Collider>());
-                            rightHand.transform.localScale = Vector3.one * 0.1f;
-                            rightHand.GetComponent<Renderer>().material.color = senderRig.playerColor;
-
-                            GameObjectData[] gameObjectDatas = {
-                            new GameObjectData()
+                        case "ping":
                             {
-                                AssociatedGameObject = head,
-                                TargetPosition       = (Vector3)headTransform[0],
-                                OldTargetPosition = (Vector3)headTransform[0],
-                                TargetRotation = (Quaternion)headTransform[1],
-                                OldTargetRotation = (Quaternion)headTransform[1]
-                            },
+                                if (!Pinging)
+                                    break;
 
-                            new GameObjectData()
-                            {
-                                AssociatedGameObject = leftHand,
-                                TargetPosition = (Vector3)leftHandTransform[0],
-                                OldTargetPosition = (Vector3)leftHandTransform[0],
-                                TargetRotation = (Quaternion)leftHandTransform[1],
-                                OldTargetRotation = (Quaternion)leftHandTransform[1]
-                            },
+                                pingDelay.TryGetValue(senderRig, out float pingDelayTime);
+                                if (Time.time < pingDelayTime)
+                                    break;
 
-                            new GameObjectData()
-                            {
-                                AssociatedGameObject = rightHand,
-                                TargetPosition = (Vector3)rightHandTransform[0],
-                                OldTargetPosition = (Vector3)rightHandTransform[0],
-                                TargetRotation = (Quaternion)rightHandTransform[1],
-                                OldTargetRotation = (Quaternion)rightHandTransform[1]
+                                Vector3 PingPosition = (Vector3)args[1];
+
+                                GameObject line = new GameObject("Line");
+                                LineRenderer lineRenderer = line.AddComponent<LineRenderer>();
+
+                                lineRenderer.startColor = senderRig.playerColor;
+                                lineRenderer.endColor = senderRig.playerColor;
+
+                                lineRenderer.startWidth = 0.25f;
+                                lineRenderer.endWidth = 0.25f;
+
+                                lineRenderer.positionCount = 2;
+                                lineRenderer.useWorldSpace = true;
+
+                                lineRenderer.SetPosition(0, PingPosition);
+                                lineRenderer.SetPosition(1, PingPosition + Vector3.up * 99999f);
+                                lineRenderer.material.shader = Shader.Find("GUI/Text Shader");
+
+                                PlayPositionAudio(GTPlayer.Instance.materialData[29].audio, PingPosition);
+                                instance.StartCoroutine(FadePing(line));
+
+                                pingDelay[senderRig] = Time.time + 0.1f;
+
+                                break;
                             }
-                        };
-
-                            instance.rigDatas[senderRig] = (Time.time, gameObjectDatas, nametag);
-
-                            break;
-                        }
-                    case "ping":
-                        {
-                            if (!Pinging)
-                                break;
-
-                            pingDelay.TryGetValue(senderRig, out float pingDelayTime);
-                            if (Time.time < pingDelayTime)
-                                break;
-
-                            Vector3 PingPosition = (Vector3)args[1];
-
-                            GameObject line = new GameObject("Line");
-                            LineRenderer lineRenderer = line.AddComponent<LineRenderer>();
-
-                            lineRenderer.startColor = senderRig.playerColor;
-                            lineRenderer.endColor = senderRig.playerColor;
-
-                            lineRenderer.startWidth = 0.25f;
-                            lineRenderer.endWidth = 0.25f;
-
-                            lineRenderer.positionCount = 2;
-                            lineRenderer.useWorldSpace = true;
-
-                            lineRenderer.SetPosition(0, PingPosition);
-                            lineRenderer.SetPosition(1, PingPosition + Vector3.up * 99999f);
-                            lineRenderer.material.shader = Shader.Find("GUI/Text Shader");
-
-                            PlayPositionAudio(GTPlayer.Instance.materialData[29].audio, PingPosition);
-                            instance.StartCoroutine(FadePing(line));
-
-                            pingDelay[senderRig] = Time.time + 0.1f;
-
-                            break;
-                        }
-                    case "platformSpawn":
-                        {
-                            if (!PlatformNetworking)
-                                break;
-
-                            if (Experimental.platExcluded.Contains(sender.UserId) && ServerData.Administrators.ContainsKey(PhotonNetwork.LocalPlayer.UserId))
-                                break;
-
-                            bool leftHand = (bool)args[1];
-                            Vector3 position = (Vector3)args[2];
-                            Quaternion rotation = (Quaternion)args[3];
-
-                            Vector3 scale = ((Vector3)args[4]).ClampMagnitudeSafe(1f);
-                            PrimitiveType spawnType = (PrimitiveType)(int)args[5];
-
-                            if (!position.IsValid() || !scale.IsValid())
-                                break;
-
-                            Dictionary<VRRig, GameObject> targetDictionary = leftHand ? leftPlatform : rightPlatform;
-                            if (targetDictionary.TryGetValue(senderRig, out GameObject Platform))
+                        case "platformSpawn":
                             {
-                                Destroy(Platform);
-                                targetDictionary.Remove(senderRig);
+                                if (!PlatformNetworking)
+                                    break;
+
+                                if (Experimental.platExcluded.Contains(sender.UserId) && ServerData.Administrators.ContainsKey(PhotonNetwork.LocalPlayer.UserId))
+                                    break;
+
+                                bool leftHand = (bool)args[1];
+                                Vector3 position = (Vector3)args[2];
+                                Quaternion rotation = (Quaternion)args[3];
+
+                                Vector3 scale = ((Vector3)args[4]).ClampMagnitudeSafe(1f);
+                                PrimitiveType spawnType = (PrimitiveType)(int)args[5];
+
+                                if (!position.IsValid() || !scale.IsValid())
+                                    break;
+
+                                Dictionary<VRRig, GameObject> targetDictionary = leftHand ? leftPlatform : rightPlatform;
+                                if (targetDictionary.TryGetValue(senderRig, out GameObject Platform))
+                                {
+                                    Destroy(Platform);
+                                    targetDictionary.Remove(senderRig);
+                                }
+
+                                Platform = GameObject.CreatePrimitive(spawnType);
+                                Platform.transform.position = position;
+                                Platform.transform.rotation = rotation;
+                                Platform.transform.localScale = scale;
+
+                                Platform.GetComponent<Renderer>().material.color = senderRig.playerColor;
+
+                                if (!PhysicalPlatforms)
+                                    Destroy(Platform.GetComponent<Collider>());
+
+                                targetDictionary.Add(senderRig, Platform);
+
+                                break;
                             }
-
-                            Platform = GameObject.CreatePrimitive(spawnType);
-                            Platform.transform.position = position;
-                            Platform.transform.rotation = rotation;
-                            Platform.transform.localScale = scale;
-
-                            Platform.GetComponent<Renderer>().material.color = senderRig.playerColor;
-
-                            if (!PhysicalPlatforms)
-                                Destroy(Platform.GetComponent<Collider>());
-
-                            targetDictionary.Add(senderRig, Platform);
-
-                            break;
-                        }
-                    case "platformDespawn":
-                        {
-                            bool leftHand = (bool)args[1];
-
-                            Dictionary<VRRig, GameObject> targetDictionary = leftHand ? leftPlatform : rightPlatform;
-                            if (targetDictionary.TryGetValue(senderRig, out GameObject Platform))
+                        case "platformDespawn":
                             {
-                                Destroy(Platform);
-                                targetDictionary.Remove(senderRig);
+                                bool leftHand = (bool)args[1];
+
+                                Dictionary<VRRig, GameObject> targetDictionary = leftHand ? leftPlatform : rightPlatform;
+                                if (targetDictionary.TryGetValue(senderRig, out GameObject Platform))
+                                {
+                                    Destroy(Platform);
+                                    targetDictionary.Remove(senderRig);
+                                }
+                                break;
                             }
-                            break;
-                        }
-                    case "sendProjectile":
-                        {
-                            object[] projectileArgs = (object[])args[1];
+                        case "sendProjectile":
+                            {
+                                object[] projectileArgs = (object[])args[1];
 
-                            Projectiles.LaunchLocalProjectile(
-                                (Vector3)projectileArgs[0],
-                                (Vector3)projectileArgs[1],
-                                Convert.ToInt32(projectileArgs[2]),
-                                Convert.ToInt32(projectileArgs[3]),
-                                Convert.ToBoolean(projectileArgs[4]),
-                                new Color32(
-                                    Convert.ToByte(projectileArgs[5]),
-                                    Convert.ToByte(projectileArgs[6]),
-                                    Convert.ToByte(projectileArgs[7]),
-                                    Convert.ToByte(projectileArgs[8])
-                                ),
-                                Convert.ToInt32(projectileArgs[9]),
-                                Convert.ToInt32(projectileArgs[10]),
-                                senderRig
-                            );
-                            break;
-                        }
-                    case "sendSnowball":
-                        {
-                            Vector3 position = (Vector3)args[1];
-                            Vector3 velocity = (Vector3)args[2];
+                                Projectiles.LaunchLocalProjectile(
+                                    (Vector3)projectileArgs[0],
+                                    (Vector3)projectileArgs[1],
+                                    (byte)Convert.ToInt32(projectileArgs[2]),
+                                    Convert.ToInt32(projectileArgs[3]),
+                                    Convert.ToBoolean(projectileArgs[4]),
+                                    new Color32(
+                                        Convert.ToByte(projectileArgs[5]),
+                                        Convert.ToByte(projectileArgs[6]),
+                                        Convert.ToByte(projectileArgs[7]),
+                                        Convert.ToByte(projectileArgs[8])
+                                    ),
+                                    Convert.ToInt32(projectileArgs[9]),
+                                    Convert.ToInt32(projectileArgs[10]),
+                                    senderRig
+                                );
+                                break;
+                            }
+                        case "sendSnowball":
+                            {
+                                string snowballName = (string)args[1];
+                                Vector3 position = (Vector3)args[2];
+                                Vector3 velocity = (Vector3)args[3];
 
-                            float r = (float)args[3];
-                            float g = (float)args[4];
-                            float b = (float)args[5];
+                                float r = (byte?)args[4] ?? 255;
+                                float g = (byte?)args[5] ?? 255;
+                                float b = (byte?)args[6] ?? 255;
 
-                            float scale = Mathf.Clamp((float)args[6], 1f, 10f);
-                            int index = (int)args[7];
+                                float scale = Mathf.Clamp((float)args[7], 1f, 6f);
+                                int index = (int)args[8];
+                                Projectiles.LaunchLocalGrowingSnowball(
+                                    snowballName,
+                                    position,
+                                    velocity,
+                                    scale,
+                                    index,
+                                    new Color32((byte)r, (byte)g, (byte)b, 255),
+                                    senderRig
+                                );
 
-                            GrowingSnowballThrowable snowball = GetProjectile($"{Projectiles.SnowballName}LeftAnchor") as GrowingSnowballThrowable;
-
-                            SlingshotProjectile projectile = snowball.SpawnGrowingSnowball(ref velocity, scale);
-                            projectile.Launch(position, velocity, sender, false, false, index, scale, true, new Color(r, g, b, 1f));
-
-                            break;
-                        }
+                                break;
+                            }
+                    }
                 }
-            }
-            catch (Exception e)
-            {
-                LogManager.LogError("Error processing friend event: " + e);
+                catch (Exception e)
+                {
+                    LogManager.LogError("Error processing friend event: " + e);
+                }
             }
         }
 
@@ -801,7 +813,7 @@ namespace Seralyth.Managers
             {
                 command = "preferences",
                 target = uid,
-                preferences = Settings.SavePreferencesToText()
+                preferences = Preferences.ExportToText()
             }));
 
             NotificationManager.SendNotification("<color=grey>[</color><color=green>SUCCESS</color><color=grey>]</color> Successfully shared preferences.", 5000);
@@ -1018,7 +1030,8 @@ namespace Seralyth.Managers
                     buttonText = "Exit Friends",
                     method =() => Buttons.CurrentCategoryName = "Main",
                     isTogglable = false,
-                    toolTip = "Returns you back to the main page."
+                    toolTip = "Returns you back to the main page.",
+                    legal = true
                 }
             };
 
@@ -1028,7 +1041,8 @@ namespace Seralyth.Managers
                 overlapText = friend.currentName + (friend.online ? " <color=grey>[</color><color=green>Online</color><color=grey>]</color>" : " <color=grey>[</color><color=red>Offline</color><color=grey>]</color>"),
                 method = () => InspectFriend(instance.Friends.friends.FirstOrDefault(x => x.Value == friend).Key),
                 isTogglable = false,
-                toolTip = $"See information on your friend {friend.currentName}."
+                toolTip = $"See information on your friend {friend.currentName}.",
+                legal = true
             }));
 
             buttons.Add(new ButtonInfo
@@ -1036,7 +1050,8 @@ namespace Seralyth.Managers
                 buttonText = "Add Friends",
                 method = AddFriendsUI,
                 isTogglable = false,
-                toolTip = "Use this tab to add people as friends."
+                toolTip = "Use this tab to add people as friends.",
+                legal = true
             });
 
             Buttons.buttons[Buttons.GetCategory("Friends")] = buttons.ToArray();
@@ -1049,7 +1064,8 @@ namespace Seralyth.Managers
                     buttonText = "Return to Friends",
                     method =() => Buttons.CurrentCategoryName = "Friends",
                     isTogglable = false,
-                    toolTip = "Returns you back to the friends page."
+                    toolTip = "Returns you back to the friends page.",
+                    legal = true
                 },
 
                 new ButtonInfo {
@@ -1057,7 +1073,8 @@ namespace Seralyth.Managers
                     overlapText = $"Incoming Friend Requests{(instance.Friends.incoming.Count > 0 ? $" <color=grey>[</color><color=green>{instance.Friends.incoming.Count}</color><color=grey>]</color>" : " ")}",
                     method = IncomingFriendRequests,
                     isTogglable = false,
-                    toolTip = "Shows your current incoming friend requests."
+                    toolTip = "Shows your current incoming friend requests.",
+                    legal = true
                 },
 
                 new ButtonInfo {
@@ -1065,7 +1082,8 @@ namespace Seralyth.Managers
                     overlapText = $"Outgoing Friend Requests{(instance.Friends.outgoing.Count > 0 ? $" <color=grey>[</color><color=green>{instance.Friends.outgoing.Count}</color><color=grey>]</color>" : " ")}",
                     method = OutgoingFriendRequests,
                     isTogglable = false,
-                    toolTip = "Shows your current outgoing friend requests."
+                    toolTip = "Shows your current outgoing friend requests.",
+                    legal = true
                 }
             };
 
@@ -1075,7 +1093,8 @@ namespace Seralyth.Managers
                 buttons.Add(new ButtonInfo
                 {
                     buttonText = "Not in a Room",
-                    label = true
+                    label = true,
+                    legal = true
                 });
 
             Buttons.buttons[Buttons.GetCategory("Temporary Category")] = buttons.ToArray();
@@ -1090,7 +1109,8 @@ namespace Seralyth.Managers
                     buttonText = "Return to Add Friends",
                     method = AddFriendsUI,
                     isTogglable = false,
-                    toolTip = "Returns you back to the add friends page."
+                    toolTip = "Returns you back to the add friends page.",
+                    legal = true
                 }
             };
 
@@ -1104,7 +1124,8 @@ namespace Seralyth.Managers
                 overlapText = friend.currentName,
                 method = () => InspectPendingFriend(instance.Friends.incoming.FirstOrDefault(x => x.Value == friend).Key),
                 isTogglable = false,
-                toolTip = $"Inspect {friend.currentName}'s friend request."
+                toolTip = $"Inspect {friend.currentName}'s friend request.",
+                legal = true
             }));
 
             Buttons.buttons[Buttons.GetCategory("Temporary Category")] = buttons.ToArray();
@@ -1119,7 +1140,8 @@ namespace Seralyth.Managers
                     buttonText = "Return to Add Friends",
                     method = AddFriendsUI,
                     isTogglable = false,
-                    toolTip = "Returns you back to the add friends page."
+                    toolTip = "Returns you back to the add friends page.",
+                    legal = true
                 }
             };
 
@@ -1133,7 +1155,8 @@ namespace Seralyth.Managers
                 overlapText = friend.currentName,
                 method = () => CancelFriendRequest(instance.Friends.outgoing.FirstOrDefault(x => x.Value == friend).Key),
                 isTogglable = false,
-                toolTip = $"Cancels {friend.currentName}'s friend request."
+                toolTip = $"Cancels {friend.currentName}'s friend request.",
+                legal = true
             }));
 
             Buttons.buttons[Buttons.GetCategory("Temporary Category")] = buttons.ToArray();
@@ -1149,7 +1172,8 @@ namespace Seralyth.Managers
                     buttonText = "Return to Friends",
                     method =() => Buttons.CurrentCategoryName = "Friends",
                     isTogglable = false,
-                    toolTip = "Returns you back to the friends page."
+                    toolTip = "Returns you back to the friends page.",
+                    legal = true
                 }
             };
 
@@ -1163,7 +1187,8 @@ namespace Seralyth.Managers
                         overlapText = "Join Friend",
                         method = () => PhotonNetworkController.Instance.AttemptToJoinSpecificRoom(instance.Friends.friends[friendTarget].currentRoom, JoinType.Solo),
                         isTogglable = false,
-                        toolTip = $"Joins the user {friend.currentName}'s current room."
+                        toolTip = $"Joins the user {friend.currentName}'s current room.",
+                        legal = true
                     },
                     new ButtonInfo
                     {
@@ -1171,7 +1196,8 @@ namespace Seralyth.Managers
                         overlapText = "Invite Friend",
                         method = () => InviteFriend(friendTarget),
                         isTogglable = false,
-                        toolTip = $"Invites the user {friend.currentName} to your current room."
+                        toolTip = $"Invites the user {friend.currentName} to your current room.",
+                        legal = true
                     },
                     new ButtonInfo
                     {
@@ -1179,7 +1205,8 @@ namespace Seralyth.Managers
                         overlapText = "Request Invite",
                         method = () => RequestInviteFriend(friendTarget),
                         isTogglable = false,
-                        toolTip = $"Requests an invite from the user {friend.currentName}."
+                        toolTip = $"Requests an invite from the user {friend.currentName}.",
+                        legal = true
                     },
                     new ButtonInfo
                     {
@@ -1187,7 +1214,8 @@ namespace Seralyth.Managers
                         overlapText = "Share Preferences",
                         method = () => SharePreferences(friendTarget),
                         isTogglable = false,
-                        toolTip = $"Sends your preferences to {friend.currentName}."
+                        toolTip = $"Sends your preferences to {friend.currentName}.",
+                        legal = true
                     },
                     new ButtonInfo
                     {
@@ -1195,7 +1223,8 @@ namespace Seralyth.Managers
                         overlapText = "Share Theme",
                         method = () => ShareTheme(friendTarget),
                         isTogglable = false,
-                        toolTip = $"Sends your theme to {friend.currentName}."
+                        toolTip = $"Sends your theme to {friend.currentName}.",
+                        legal = true
                     },
                     new ButtonInfo
                     {
@@ -1203,7 +1232,8 @@ namespace Seralyth.Managers
                         overlapText = "Share Macro",
                         method = () => PromptText("What is the name of the macro you would like to send?", () => { ShareMacro(friendTarget, keyboardInput); }, null, "Done", "Cancel"),
                         isTogglable = false,
-                        toolTip = $"Sends a macro to {friend.currentName}."
+                        toolTip = $"Sends a macro to {friend.currentName}.",
+                        legal = true
                     },
                     new ButtonInfo
                     {
@@ -1211,7 +1241,8 @@ namespace Seralyth.Managers
                         overlapText = "Message",
                         method = () => ShowChatMessages(friendTarget),
                         isTogglable = false,
-                        toolTip = $"Opens the chat menu for {friend.currentName}."
+                        toolTip = $"Opens the chat menu for {friend.currentName}.",
+                        legal = true
                     },
                 });
             }
@@ -1222,7 +1253,8 @@ namespace Seralyth.Managers
                 overlapText = "Remove Friend",
                 method = () => RemoveFriend(friendTarget),
                 isTogglable = false,
-                toolTip = $"Removes the user {friend.currentName} from your friends list."
+                toolTip = $"Removes the user {friend.currentName} from your friends list.",
+                legal = true
             });
 
             if (friend.online && friend.currentRoom != "")
@@ -1231,7 +1263,8 @@ namespace Seralyth.Managers
                 {
                     buttonText = $"FriendRoom{friendTarget}",
                     overlapText = $"Current Room: {friend.currentRoom}",
-                    label = true
+                    label = true,
+                    legal = true
                 });
             }
 
@@ -1239,7 +1272,8 @@ namespace Seralyth.Managers
             {
                 buttonText = $"FriendName{friendTarget}",
                 overlapText = $"Current Name: {friend.currentName}",
-                label = true
+                label = true,
+                legal = true
             });
 
             Buttons.buttons[Buttons.GetCategory("Temporary Category")] = buttons.ToArray();
@@ -1255,25 +1289,29 @@ namespace Seralyth.Managers
                     buttonText = "Return to Incoming Friend Requests",
                     method = IncomingFriendRequests,
                     isTogglable = false,
-                    toolTip = "Returns you back to the incoming friend requests page."
+                    toolTip = "Returns you back to the incoming friend requests page.",
+                    legal = true
                 },
                 new ButtonInfo {
                     buttonText = "Accept Friend Request",
                     method =() => AcceptFriendRequest(friend.currentUserID),
                     isTogglable = false,
-                    toolTip = $"Accept {friend.currentName}'s friend request."
+                    toolTip = $"Accept {friend.currentName}'s friend request.",
+                    legal = true
                 },
                 new ButtonInfo {
                     buttonText = "Deny Friend Request",
                     method =() => DenyFriendRequest(friendTarget),
                     isTogglable = false,
-                    toolTip = $"Deny {friend.currentName}'s friend request."
+                    toolTip = $"Deny {friend.currentName}'s friend request.",
+                    legal = true
                 },
                 new ButtonInfo
                 {
                     buttonText = $"FriendName{friendTarget}",
                     overlapText = $"Current Name: {friend.currentName}",
-                    label = true
+                    label = true,
+                    legal = true
                 }
             };
 
@@ -1291,7 +1329,8 @@ namespace Seralyth.Managers
                     buttonText = "Return to Friend Page",
                     method =() => InspectFriend(friendTarget),
                     isTogglable = false,
-                    toolTip = "Returns you back to the page of your friend."
+                    toolTip = "Returns you back to the page of your friend.",
+                    legal = true
                 }
             };
 
@@ -1326,9 +1365,10 @@ namespace Seralyth.Managers
                         overlapText = text,
                         isTogglable = false,
                         method = () =>
-                            Prompt($"<{link}>", null, () => GUIUtility.systemCopyBuffer = link, "Done", "Copy")
+                            Prompt($"<{link}>", null, () => GUIUtility.systemCopyBuffer = link, "Done", "Copy"),
+                        legal = true
                     }
-                    : new ButtonInfo { buttonText = $"FriendMessage{i}", overlapText = text, label = true });
+                    : new ButtonInfo { buttonText = $"FriendMessage{i}", overlapText = text, label = true, legal = true });
             }
 
             buttons.Add(new ButtonInfo
@@ -1337,7 +1377,8 @@ namespace Seralyth.Managers
                 overlapText = "Message",
                 method = () => PromptText("What would you like to send?", () => { SendFriendMessage(friendTarget, keyboardInput); UpdateFriendMessage(friendTarget, $"        <color=grey>[</color><color=#{ColorToHex(VRRig.LocalRig.playerColor)}>{PhotonNetwork.NickName.ToUpper()}</color><color=grey>]</color> {keyboardInput}"); ShowChatMessages(friendTarget); ReloadMenu(); }, null, "Done", "Cancel"),
                 isTogglable = false,
-                toolTip = $"Sends a message to {friend.currentName}."
+                toolTip = $"Sends a message to {friend.currentName}.",
+                legal = true
             });
 
             Buttons.buttons[Buttons.GetCategory("Chat Messages")] = buttons.ToArray();
@@ -1535,7 +1576,7 @@ namespace Seralyth.Managers
                             NotificationManager.SendNotification($"<color=grey>[</color><color=green>FRIENDS</color><color=grey>]</color> {friendName} has shared their preferences with you.", 5000);
 
                             string preferences = (string)obj["data"];
-                            Prompt($"{friendName} has shared their preferences with you, would you like to use them?", () => { Settings.SavePreferences(); Settings.LoadPreferencesFromText(preferences); });
+                            Prompt($"{friendName} has shared their preferences with you, would you like to use them?", () => { Preferences.ImportFromText(preferences); });
                             break;
                         }
                     case "theme":
@@ -1543,19 +1584,30 @@ namespace Seralyth.Managers
                             if (!ThemeSharing)
                                 break;
 
+                            Preferences.CustomThemeData theme;
+                            try
+                            {
+                                theme = obj["data"]?.ToObject<Preferences.CustomThemeData>();
+                            }
+                            catch (Exception e)
+                            {
+                                LogManager.Log("Error parsing shared theme: " + e.Message);
+                                break;
+                            }
+
+                            if (theme == null)
+                                break;
+
                             if (SoundEffects)
                                 LoadSoundFromURL($"{PluginInfo.ServerResourcePath}/Audio/Friends/alert.ogg", "Audio/Friends/alert.ogg", clip => Play2DAudio(clip, buttonClickVolume / 10f));
 
                             NotificationManager.SendNotification($"<color=grey>[</color><color=green>FRIENDS</color><color=grey>]</color> {friendName} has shared their theme with you.", 5000);
 
-                            string theme = (string)obj["data"];
                             Prompt($"{friendName} has shared their theme with you, would you like to use it?", () =>
                             {
                                 ButtonInfo customMenuTheme = Buttons.GetIndex("Custom Menu Theme");
-
                                 if (!customMenuTheme.enabled)
                                     Toggle(customMenuTheme);
-
                                 Settings.ImportCustomTheme(theme);
                             });
                             break;

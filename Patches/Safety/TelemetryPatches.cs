@@ -30,7 +30,7 @@ using static Seralyth.Patches.PatchHandler;
 
 namespace Seralyth.Patches.Safety
 {
-    // Gorilla Tag's one weakness -- tracking data to get players banned. This is how they did it over the years.
+    // This is used to block out Gorilla Tag's analytics / tracking data.
     public class TelemetryPatches
     {
         public static bool enabled = true;
@@ -40,34 +40,6 @@ namespace Seralyth.Patches.Safety
         public class EnqueueTelemetryEvent
         {
             private static bool Prefix(string eventName, object content, [CanBeNull] string[] customTags = null) =>
-                !enabled;
-        }
-
-        [PatchOnAwake]
-        [HarmonyPatch]
-        public class EnqueueTelemetryEventPlayFab
-        {
-            private static MethodBase TargetMethod() =>
-                AccessTools.DeclaredMethod(typeof(GorillaTelemetry), "EnqueueTelemetryEventPlayFab");
-
-            private static bool Prepare() =>
-                TargetMethod() != null;
-
-            private static bool Prefix(EventContents eventContent) =>
-                !enabled;
-        }
-
-        [PatchOnAwake]
-        [HarmonyPatch]
-        public class FlushPlayFabTelemetry
-        {
-            private static MethodBase TargetMethod() =>
-                AccessTools.DeclaredMethod(typeof(GorillaTelemetry), "FlushPlayFabTelemetry");
-
-            private static bool Prepare() =>
-                TargetMethod() != null;
-
-            private static bool Prefix() =>
                 !enabled;
         }
 

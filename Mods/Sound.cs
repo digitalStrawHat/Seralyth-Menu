@@ -29,7 +29,6 @@ using Seralyth.Extensions;
 using Seralyth.Managers;
 using Seralyth.Menu;
 using Seralyth.Patches.Menu;
-using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -44,6 +43,7 @@ namespace Seralyth.Mods
 {
     public static class Sound
     {
+        public static bool LegacySoundboard = false;
         public static bool LoopAudio = false;
         public static bool OverlapAudio = false;
         public static int BindMode;
@@ -112,7 +112,7 @@ namespace Seralyth.Mods
                     toolTip = "Opens the " + relativePath + " folder."
                 });
 
-            if (!RecorderPatch.enabled || Buttons.GetIndex("Legacy Microphone").enabled)
+            if (!RecorderPatch.enabled)
                 NotificationManager.SendNotification($"<color=grey>[</color><color=red>WARNING</color><color=grey>]</color> You are using the legacy microphone system. Modern soundboard features will not be implemented.");
 
             foreach (string file in files)
@@ -121,39 +121,20 @@ namespace Seralyth.Mods
                 string soundName = RemoveFileExtension(fileName).Replace("_", " ");
                 string soundPath = Path.GetRelativePath(PluginInfo.BaseDirectory, file).Replace("\\", "/");
 
-                if (RecorderPatch.enabled)
-                {
-                    var buttonInfo = new ButtonInfo
-                    {
-                        buttonText = "SoundboardSound" + soundName.Hash(),
-                        overlapText = soundName,
-                        toolTip = "Plays \"" + soundName + "\" through your microphone."
-                    };
+                string soundKey = "SoundboardSound" + soundName.Hash();
 
-                    if (OverlapAudio)
-                    {
-                        buttonInfo.method = () => PlayAudio(soundPath);
-                        buttonInfo.isTogglable = false;
-                    }
-                    else
-                    {
-                        buttonInfo.method = () => PlaySoundboardSound(soundPath, buttonInfo, LoopAudio, BindMode > 0);
-                        buttonInfo.disableMethod = () => StopSoundboardSound(buttonInfo);
-                    }
 
-                    soundButtons.Add(buttonInfo);
-                }
-                else
+                if (!RecorderPatch.enabled || LegacySoundboard)
                 {
                     if (BindMode > 0)
                     {
                         soundButtons.Add(new ButtonInfo
                         {
-                            buttonText = "SoundboardSound" + soundName.Hash(),
+                            buttonText = soundKey,
                             overlapText = soundName,
                             method = () => PrepareBindAudio(soundPath),
                             disableMethod = StopAllSounds,
-                            toolTip = "Plays \"" + fileName + "\" through your microphone."
+                            toolTip = $"Plays {soundName} through your microphone."
                         });
                     }
                     else
@@ -162,25 +143,39 @@ namespace Seralyth.Mods
                         {
                             soundButtons.Add(new ButtonInfo
                             {
-                                buttonText = "SoundboardSound" + soundName.Hash(),
+                                buttonText = soundKey,
                                 overlapText = soundName,
                                 enableMethod = () => PlayAudio(soundPath),
                                 disableMethod = StopAllSounds,
-                                toolTip = "Plays \"" + fileName + "\" through your microphone."
+                                toolTip = $"Plays {soundName} through your microphone."
                             });
                         }
                         else
                         {
                             soundButtons.Add(new ButtonInfo
                             {
-                                buttonText = "SoundboardSound" + soundName.Hash(),
-                                overlapText = fileName,
+                                buttonText = soundKey,
+                                overlapText = soundName,
                                 method = () => PlayAudio(soundPath),
                                 isTogglable = false,
-                                toolTip = "Plays \"" + fileName + "\" through your microphone."
+                                toolTip = $"Plays {soundName} through your microphone."
                             });
                         }
                     }
+                }
+                else if (RecorderPatch.enabled)
+                {
+                    ButtonInfo buttonInfo = null;
+                    buttonInfo = new ButtonInfo
+                    {
+                        buttonText = soundKey,
+                        overlapText = soundName,
+                        toolTip = $"Allows you to view {soundName}'s properties.",
+                        method = () => LoadSoundProperties(soundName, soundPath, soundName.Hash()),
+                        isTogglable = false
+                    };
+
+                    soundButtons.Add(buttonInfo);
                 }
             }
 
@@ -257,6 +252,210 @@ namespace Seralyth.Mods
             Buttons.CurrentCategoryName = "Sound Library";
         }
 
+        public static void LoadSoundProperties(string soundName, string soundPath, string hash)
+        {
+            ButtonInfo playButton = null;
+            ButtonInfo pauseButton = null;
+            ButtonInfo durationButton = null;
+            ButtonInfo volumeButton = null;
+            ButtonInfo speedButton = null;
+
+            float skipAmount = 1f;
+            ButtonInfo skipAmountButton = null;
+            ButtonInfo skipButton = null;
+
+            bool isActive = activeSounds.ContainsKey(hash);
+            string hashedName = soundName.Hash();
+
+            void Play()
+            {
+                if (OverlapAudio)
+                {
+                    PlayAudio(soundPath);
+                    playButton.SetEnabled(false);
+                    return;
+                }
+
+                if (!activeSounds.ContainsKey(hash))
+                {
+                    playButton.overlapText = "Stop";
+                    PlaySoundboardSound(soundPath, hash, LoopAudio, BindMode > 0);
+
+                    System.Collections.IEnumerator Reload()
+                    {
+                        while (!activeSounds.ContainsKey(hash))
+                            yield return null;
+
+                        LoadSoundProperties(soundName, soundPath, hash);
+                        ReloadMenu();
+                    }
+
+                    CoroutineManager.instance.StartCoroutine(Reload());
+                }
+            }
+
+            void Stop()
+            {
+                if (activeSounds.ContainsKey(hash))
+                {
+                    playButton.overlapText = "Play";
+                    StopSoundboardSound(hash);
+                    LoadSoundProperties(soundName, soundPath, hash);
+                    ReloadMenu();
+                }
+            }
+
+            string FormatDuration(double totalSeconds)
+            {
+                if (totalSeconds < 0) totalSeconds = 0;
+
+                int days = (int)(totalSeconds / 86400);
+                int hours = (int)((totalSeconds % 86400) / 3600);
+                int minutes = (int)((totalSeconds % 3600) / 60);
+                int seconds = (int)(totalSeconds % 60);
+
+                List<string> parts = new List<string>();
+
+                if (days > 0) parts.Add($"{days} day{(days == 1 ? "" : "s")}");
+                if (hours > 0) parts.Add($"{hours} hour{(hours == 1 ? "" : "s")}");
+                if (minutes > 0) parts.Add($"{minutes} minute{(minutes == 1 ? "" : "s")}");
+                if (seconds > 0 || parts.Count == 0) parts.Add($"{seconds} second{(seconds == 1 ? "" : "s")}");
+
+                return string.Join(" ", parts);
+            }
+
+            playButton = new ButtonInfo
+            {
+                buttonText = $"Play or Pause SoundboardSound {hashedName}",
+                toolTip = $"Plays or pauses the sound {soundName}.",
+                overlapText = isActive ? "Stop" : "Play",
+                enableMethod = Play,
+                disableMethod = Stop,
+                enabled = isActive
+            };
+
+            durationButton = new ButtonInfo
+            {
+                label = true,
+                buttonText = $"SoundboardSound {hashedName}'s Duration",
+                overlapText = $"Duration: Loading..",
+                method = () =>
+                {
+                    try
+                    {
+                        if (activeSounds.TryGetValue(hash, out var s) && s.Clip != null)
+                            durationButton.overlapText = $"Duration: {FormatDuration(s.Clip.CurrentTime)}";
+                        else
+                            durationButton.overlapText = "Duration: N/A";
+                    }
+                    catch { }
+                }
+            };
+
+            var list = new List<ButtonInfo>
+            {
+                new ButtonInfo
+                {
+                    buttonText = $"Exit {soundName}'s Properties",
+                    method = () => LoadSoundboard(),
+                    isTogglable = false,
+                    toolTip = "Returns you back to the soundboard."
+                },
+                playButton
+            };
+
+            if (activeSounds.TryGetValue(hash, out var sound) && sound.Clip != null)
+            {
+                pauseButton = new ButtonInfo
+                {
+                    buttonText = $"Pause SoundboardSound {hashedName}",
+                    overlapText = "Pause",
+                    enableMethod = () =>
+                    {
+                        sound.Clip.Pause();
+                        pauseButton.overlapText = "Resume";
+                    },
+                    disableMethod = () =>
+                    {
+                        sound.Clip.Resume();
+                        pauseButton.overlapText = "Pause";
+                    },
+                    toolTip = $"Pauses or resumes the sound."
+                };
+                list.Add(pauseButton);
+                list.Add(new ButtonInfo
+                {
+                    buttonText = $"Loop SoundboardSound {hashedName}",
+                    overlapText = "Loop",
+                    enableMethod = () => sound.Clip.Looping = true,
+                    disableMethod = () => sound.Clip.Looping = false,
+                    toolTip = "Makes the song loop when it ends."
+                });
+
+                skipButton = new ButtonInfo
+                {
+                    buttonText = $"Skip SoundboardSound {hashedName}",
+                    overlapText = $"Skip <color=grey>[</color><color=green>{skipAmount:0.0}s</color><color=grey>]</color>",
+                    enableMethod = () => sound.Clip.CurrentTime = Mathf.Clamp(sound.Clip.CurrentTime + skipAmount, 0, sound.Clip.Length),
+                    disableMethod = () => sound.Clip.CurrentTime = Mathf.Clamp(sound.Clip.CurrentTime - skipAmount, 0, sound.Clip.Length),
+                    incremental = true,
+                    isTogglable = false,
+                    toolTip = "Skips forward or backward in the sound by the skip amount."
+                };
+
+                list.Add(skipButton);
+                list.Add(durationButton);
+                list.Add(new ButtonInfo
+                {
+                    label = true,
+                    buttonText = $"SoundboardSound {hashedName}'s Length",
+                    overlapText = $"Length: {FormatDuration(sound.Clip.Length)}"
+                });
+
+                volumeButton = ButtonHelper.CreateNumeric(
+                    $"Change SoundboardSound {hashedName}'s Volume",
+                    min: 0,
+                    max: 200,
+                    defaultValue: Mathf.RoundToInt(Mathf.Clamp(sound.Clip.Volume, 0, 10) / 0.05f),
+                    apply: v => sound.Clip.Volume = v * 0.05f,
+                    display: v => (v * 0.05f).ToString("F2"),
+                    toolTip: "Changes the volume of the sound. Higher volumes will make the sound louder, while lower volumes will make it quieter.",
+                    overlapText: "Change Volume");
+
+                speedButton = ButtonHelper.CreateNumeric(
+                    $"Change SoundboardSound {hashedName}'s Speed",
+                    min: 0,
+                    max: 100,
+                    defaultValue: Mathf.RoundToInt(Mathf.Clamp(sound.Clip.Speed, 0, 5) / 0.05f),
+                    apply: v => sound.Clip.Speed = v * 0.05f,
+                    display: v => (v * 0.05f).ToString("F2"),
+                    toolTip: "Changes the speed of the sound. Higher speeds will make the pitch higher, while lower speeds will make it lower.",
+                    overlapText: "Change Speed");
+
+                skipAmountButton = ButtonHelper.CreateNumeric(
+                    $"Change Skip Amount SoundboardSound {hashedName}",
+                    min: 0,
+                    max: 60,
+                    defaultValue: Mathf.RoundToInt(skipAmount / 0.5f),
+                    apply: v =>
+                    {
+                        skipAmount = v * 0.5f;
+                        skipButton.overlapText = $"Skip Amount <color=grey>[</color><color=green>{skipAmount:0.0}s</color><color=grey>]</color>";
+                    },
+                    display: v => $"{v * 0.5f:0.0}s",
+                    persist: false,
+                    toolTip: "Changes how much time is skipped when you press the skip button.",
+                    overlapText: "Skip Amount");
+
+                list.Add(skipAmountButton);
+                list.Add(volumeButton);
+                list.Add(speedButton);
+            }
+
+            Buttons.buttons[Buttons.GetCategory("Sound Properties")] = list.ToArray();
+            Buttons.CurrentCategoryName = "Sound Properties";
+        }
+
         public static void DownloadSound(string name, string url)
         {
             if (name.Contains(".."))
@@ -290,7 +489,12 @@ namespace Seralyth.Mods
         public static bool disableLocalSoundboard;
         public static void PlayAudio(AudioClip sound, bool disableMicrophone = false)
         {
-            if (!PhotonNetwork.InRoom)
+            if (sound == null)
+            {
+                LogManager.LogError("AudioClip is null");
+                return;
+            }
+            if (!NetworkSystem.Instance.InRoom)
             {
                 if (soundboardAudioManager == null)
                 {
@@ -311,14 +515,17 @@ namespace Seralyth.Mods
                 return;
             }
 
-
-            if (RecorderPatch.enabled)
-                VoiceManager.Get().AudioClip(sound, disableMicrophone);
-            else
+            if (!RecorderPatch.enabled)
             {
                 NetworkSystem.Instance.VoiceConnection.PrimaryRecorder.SourceType = Recorder.InputSourceType.AudioClip;
                 NetworkSystem.Instance.VoiceConnection.PrimaryRecorder.AudioClip = sound;
                 NetworkSystem.Instance.VoiceConnection.PrimaryRecorder.RestartRecording(true);
+            }
+            else if (RecorderPatch.enabled)
+            {
+                if (LegacySoundboard && VoiceManager.Get().AudioClips.Count == 1)
+                    VoiceManager.Get().StopAudioClips();
+                VoiceManager.Get().AudioClip(sound, disableMicrophone);
             }
 
             if (!LoopAudio)
@@ -328,9 +535,15 @@ namespace Seralyth.Mods
             }
         }
 
-        private static readonly Dictionary<ButtonInfo, (Guid id, AudioClip clip, bool seen, float resetTime)> activeSounds = new Dictionary<ButtonInfo, (Guid id, AudioClip clip, bool seen, float resetTime)>();
+        private class SoundData
+        {
+            public VoiceManager.Clip Clip;
+            public AudioClip AudioClip;
+        }
 
-        public static void PlaySoundboardSound(object file, ButtonInfo info, bool loopAudio, bool bind)
+        private static readonly Dictionary<string, SoundData> activeSounds = new Dictionary<string, SoundData>();
+
+        public static void PlaySoundboardSound(object file, string hash, bool loopAudio, bool bind)
         {
             bool[] bindings = {
                 rightPrimary,
@@ -361,47 +574,17 @@ namespace Seralyth.Mods
                 if (clip == null)
                     return;
 
-                if (!activeSounds.ContainsKey(info))
+                if (!activeSounds.ContainsKey(hash))
                 {
-                    if (RecorderPatch.enabled)
+                    if (RecorderPatch.enabled && NetworkSystem.Instance.InRoom)
                     {
-                        Guid id = VoiceManager.Get().AudioClip(clip, false);
-                        float resetTime = Time.time + (clip.length / Mathf.Max(VoiceManager.Get().ClipPitch, 0.1f)) + 0.5f;
-                        activeSounds[info] = (id, clip, false, resetTime);
+                        var id = VoiceManager.Get().AudioClip(clip, false);
+                        activeSounds[hash] = new SoundData { Clip = id, AudioClip = clip };
                     }
                 }
 
-                var ids = VoiceManager.Get().AudioClips.Select(c => c.Id).ToHashSet();
+                var clips = VoiceManager.Get().AudioClips;
                 var keys = activeSounds.Keys.ToList();
-
-                foreach (var key in keys)
-                {
-                    var data = activeSounds[key];
-                    bool existsNow = ids.Contains(data.id);
-
-                    if (existsNow)
-                    {
-                        activeSounds[key] = (data.id, data.clip, true, data.resetTime);
-                        continue;
-                    }
-
-                    if (data.seen || Time.time > data.resetTime)
-                    {
-                        AudioClip finishedClip = data.clip;
-                        activeSounds.Remove(key);
-
-                        if (loopAudio)
-                        {
-                            Guid newId = VoiceManager.Get().AudioClip(finishedClip, false);
-                            float resetTime = Time.time + (finishedClip.length / Mathf.Max(VoiceManager.Get().ClipPitch, 0.1f)) + 0.5f;
-                            activeSounds[key] = (newId, finishedClip, false, resetTime);
-                        }
-                        else if (key.enabled)
-                        {
-                            Toggle(key);
-                        }
-                    }
-                }
             }
 
             if (file is string filePath)
@@ -409,20 +592,23 @@ namespace Seralyth.Mods
             else if (file is AudioClip audioClip)
                 Play(audioClip);
         }
-        public static void StopSoundboardSound(ButtonInfo info)
+        public static void StopSoundboardSound(string hash)
         {
-            if (activeSounds != null)
+            if (activeSounds.Any())
             {
-                if (activeSounds.ContainsKey(info))
+                if (activeSounds.ContainsKey(hash))
                 {
-                    VoiceManager.Get().StopAudioClip(activeSounds[info].id);
-                    activeSounds.Remove(info);
+                    if (RecorderPatch.enabled)
+                        VoiceManager.Get().StopAudioClip(activeSounds[hash].Clip);
+                    activeSounds.Remove(hash);
                 }
             }
         }
+
+
         public static void PlayAudio(string file)
         {
-            if (PhotonNetwork.InRoom)
+            if (NetworkSystem.Instance.InRoom)
             {
                 LoadSoundFromFile(file, clip =>
                 {
@@ -434,27 +620,42 @@ namespace Seralyth.Mods
         public static void StopAllSounds() // used to be FixMicrophone
         {
             if (soundboardAudioManager != null)
+            {
                 soundboardAudioManager.GetComponent<AudioSource>().Stop();
+                AudioIsPlaying = false;
+                RecoverTime = -1f;
+            }
 
             foreach (ButtonInfo[] buttonArray in CachedButtons.Values)
             {
                 foreach (ButtonInfo button in buttonArray)
                 {
                     if (button != null && button.enabled)
-                        button.enabled = false;
+                        button.SetEnabled(false);
                 }
             }
 
-            if (PhotonNetwork.InRoom)
+            if (NetworkSystem.Instance.InRoom)
             {
                 if (RecorderPatch.enabled)
                 {
                     if (activeSounds != null)
-                        foreach (ButtonInfo info in activeSounds.Keys.ToList())
-                            info.enabled = false;
+                    {
+                        var keys = new HashSet<string>(activeSounds.Keys);
 
-                    activeSounds.Clear();
+                        foreach (var row in Buttons.buttons)
+                        {
+                            foreach (var button in row)
+                            {
+                                if (keys.Contains(button.buttonText))
+                                    button.SetEnabled(false);
+                            }
+                        }
+
+                        activeSounds.Clear();
+                    }
                     VoiceManager.Get().StopAudioClips();
+
                     NetworkSystem.Instance.VoiceConnection.PrimaryRecorder.DebugEchoMode = false;
                 }
                 else
@@ -472,14 +673,25 @@ namespace Seralyth.Mods
 
         public static void FixMicrophone()
         {
-            if (!PhotonNetwork.InRoom)
+            if (!NetworkSystem.Instance.InRoom)
                 return;
             if (RecorderPatch.enabled)
             {
                 if (activeSounds != null)
-                    foreach (ButtonInfo info in activeSounds.Keys)
-                        info.enabled = false;
-                activeSounds.Clear();
+                {
+                    var keys = new HashSet<string>(activeSounds.Keys);
+
+                    foreach (var row in Buttons.buttons)
+                    {
+                        foreach (var button in row)
+                        {
+                            if (keys.Contains(button.buttonText))
+                                button.SetEnabled(false);
+                        }
+                    }
+
+                    activeSounds.Clear();
+                }
                 VoiceManager.Get().StopAudioClips();
             }
             else
@@ -525,33 +737,11 @@ namespace Seralyth.Mods
             Process.Start(filePath);
         }
 
-        public static void SoundBindings(bool positive = true)
-        {
-            string[] names = {
-                "None",
-                "A",
-                "B",
-                "X",
-                "Y",
-                "Left Grip",
-                "Right Grip",
-                "Left Trigger",
-                "Right Trigger",
-                "Left Joystick",
-                "Right Joystick"
-            };
-
-            if (positive)
-                BindMode++;
-            else
-                BindMode--;
-
-            BindMode %= names.Length;
-            if (BindMode < 0)
-                BindMode = names.Length - 1;
-
-            Buttons.GetIndex("Sound Bindings").overlapText = "Sound Bindings <color=grey>[</color><color=green>" + names[BindMode] + "</color><color=grey>]</color>";
-        }
+        public static readonly string[] BindModeNames = {
+            "None", "A", "B", "X", "Y", "Left Grip", "Right Grip",
+            "Left Trigger", "Right Trigger", "Left Joystick", "Right Joystick"
+        };
+        public static void ApplySoundBindings(int index) => BindMode = index;
 
         public static float sendEffectDelay;
         public static void BetaPlayTag(int id, float volume)
@@ -563,7 +753,7 @@ namespace Seralyth.Mods
                 if (Time.time > sendEffectDelay)
                 {
                     object[] soundSendData = { id, volume, false };
-                    object[] sendEventData = { PhotonNetwork.ServerTimestamp, (byte)3, soundSendData };
+                    object[] sendEventData = { PhotonNetwork.ServerTimestamp, (byte)Constants.Network.ROOM_SYSTEM, soundSendData };
 
                     try
                     {
@@ -589,7 +779,7 @@ namespace Seralyth.Mods
                 else
                     return;
 
-                if (PhotonNetwork.InRoom)
+                if (NetworkSystem.Instance.InRoom)
                 {
                     GorillaTagger.Instance.myVRRig.SendRPC("RPC_PlayHandTap", RpcTarget.All, soundId, false, SoundSpamVolume);
                     RPCProtection();
@@ -633,22 +823,6 @@ namespace Seralyth.Mods
         }
 
         public static int soundId;
-        public static void DecreaseSoundID()
-        {
-            soundId--;
-            if (soundId < 0)
-                soundId = GTPlayer.Instance.materialData.Count - 1;
-
-            Buttons.GetIndex("Custom Sound Spam").overlapText = "Custom Sound Spam <color=grey>[</color><color=green>" + soundId + "</color><color=grey>]</color>";
-        }
-
-        public static void IncreaseSoundID()
-        {
-            soundId++;
-            soundId %= GTPlayer.Instance.materialData.Count;
-
-            Buttons.GetIndex("Custom Sound Spam").overlapText = "Custom Sound Spam <color=grey>[</color><color=green>" + soundId + "</color><color=grey>]</color>";
-        }
 
         public static void CustomSoundSpam() => SoundSpam(soundId);
 

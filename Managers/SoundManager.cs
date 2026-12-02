@@ -34,8 +34,8 @@ namespace Seralyth.Managers
         {
             ["Buttons"] = new Dictionary<string, object>
             {
-                { "Wood", 0 },
-                { "Keyboard", "Audio/Menu/Buttons/keyboard.ogg" },
+                { "Wood", 9 },
+                { "Keyboard", 66 },
                 { "Default", 67 },
                 { "Bubble", 84 },
                 { "Steal", "Audio/Menu/Buttons/steal.ogg" },
@@ -122,7 +122,8 @@ namespace Seralyth.Managers
             { "Down", "Down" },
             { "Open", "Open" },
             { "Close", "Close" },
-            { "Select", "Select" }
+            { "Select", "Select" },
+            { "Return", "Default" }
         };
 
         public static readonly Dictionary<string, Dictionary<string, object>> Soundpacks = new Dictionary<string, Dictionary<string, object>>
@@ -200,7 +201,7 @@ namespace Seralyth.Managers
 
         public static string DefaultSoundpack = "None";
 
-        public static void Play(string sound, string outputPath = null, Action<AudioClip> action = null, string buttonText = null, bool overlapHand = false, bool leftOverlap = false)
+        public static void Play(string sound, string outputPath = null, Action<AudioClip> action = null, string buttonText = null, bool overlapHand = false, bool leftOverlap = false, bool global = false)
         {
             if (string.IsNullOrEmpty(sound)) return;
 
@@ -223,7 +224,7 @@ namespace Seralyth.Managers
                 {
                     case int rpcId:
                         VRRig.LocalRig.PlayHandTapLocal(rpcId, rightHand, buttonClickVolume / 10f);
-                        if (PhotonNetwork.InRoom)
+                        if (NetworkSystem.Instance.InRoom && serversidedButtonSounds)
                             GorillaTagger.Instance.myVRRig.SendRPC("RPC_PlayHandTap", RpcTarget.Others, rpcId, rightHand, buttonClickVolume / 10f);
                         RPCProtection();
                         break;
@@ -239,7 +240,7 @@ namespace Seralyth.Managers
                         LoadSoundFromURL($"{PluginInfo.ServerResourcePath}/{s}", outputPath ?? s,
                             action ?? (clip =>
                             {
-                                if (shouldBePC)
+                                if (shouldBePC || global)
                                     AudioSource.PlayClipAtPoint(clip, Camera.main.transform.position, buttonClickVolume / 10f);
                                 else
                                     audioSource.PlayOneShot(clip, buttonClickVolume / 10f);
@@ -256,7 +257,7 @@ namespace Seralyth.Managers
             }
         }
 
-        private static string ResolveSoundPath(string sound, string buttonText = null)
+        private static object ResolveSoundPath(string sound, string buttonText = null)
         {
             if (string.IsNullOrEmpty(sound)) return null;
 
@@ -266,20 +267,13 @@ namespace Seralyth.Managers
             if (sound == "Return")
             {
                 if (hasPack && pack.TryGetValue("Menu", out var returnMenuObj) && returnMenuObj is Dictionary<string, object> returnMenu && returnMenu.TryGetValue("Return", out var returnPathObj) && returnPathObj is string returnPath && !string.IsNullOrEmpty(returnPath))
-                {
                     return returnPath;
-                }
 
                 string fallbackButtonName = DefaultSounds.TryGetValue("Button", out var btnName) ? btnName : "Default";
-                if (Sounds.TryGetValue("Buttons", out var buttonsDict) && buttonsDict.TryGetValue(fallbackButtonName, out var buttonPathObj) && buttonPathObj is string buttonPath && !string.IsNullOrEmpty(buttonPath))
-                {
+                if (Sounds.TryGetValue("Buttons", out var buttonsDict) && buttonsDict.TryGetValue(fallbackButtonName, out var buttonPath))
                     return buttonPath;
-                }
-
                 if (Sounds.TryGetValue("Buttons", out var defaultDict) && defaultDict.TryGetValue("Default", out var buttonDefaultObj) && buttonDefaultObj is string defaultPath && !string.IsNullOrEmpty(defaultPath))
-                {
                     return defaultPath;
-                }
 
                 return null;
             }
@@ -304,33 +298,36 @@ namespace Seralyth.Managers
             {
                 packCategory.TryGetValue(sound, out rawPath);
                 if (rawPath == null && !packCategory.TryGetValue("Default", out rawPath))
-                {
                     packCategory.TryGetValue("None", out rawPath);
-                }
                 rawPath ??= baseRequestedPath;
             }
             else
-            {
                 rawPath = baseRequestedPath;
-            }
 
-            if (!(rawPath is string s)) return null;
-            if (string.IsNullOrEmpty(s)) return null;
-
-            if (s.Contains("lever$1"))
+            if (rawPath is string s)
             {
-                if (!string.IsNullOrEmpty(buttonText))
+                if (string.IsNullOrEmpty(s)) return null;
+
+                if (s.Contains("lever$1"))
                 {
-                    var button = Buttons.GetIndex(buttonText);
-                    s = s.Replace("$1", button != null && button.enabled ? "up" : "down");
+                    if (!string.IsNullOrEmpty(buttonText))
+                    {
+                        var button = Buttons.GetIndex(buttonText);
+                        s = s.Replace("$1", button != null && button.enabled ? "up" : "down");
+                    }
+                    else
+                    {
+                        s = s.Replace("lever$1", "leverup");
+                    }
                 }
-                else
-                {
-                    s = s.Replace("lever$1", "leverup");
-                }
+
+                return s;
             }
 
-            return s;
+            if (rawPath is int)
+                return rawPath;
+
+            return null;
         }
 
     }

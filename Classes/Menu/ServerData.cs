@@ -26,12 +26,13 @@ using Photon.Realtime;
 using Seralyth.Extensions;
 using Seralyth.Managers;
 using Seralyth.Menu;
+using Seralyth.Mods;
+using Seralyth.Utilities;
 using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Net.Http;
 using System.Text;
 using UnityEngine;
 using UnityEngine.Networking;
@@ -96,8 +97,6 @@ namespace Seralyth.Classes.Menu
             NetworkSystem.Instance.OnPlayerJoined += UpdatePlayerCount;
             NetworkSystem.Instance.OnPlayerLeft += UpdatePlayerCount;
 
-            instance.StartCoroutine(GetSeralythCCU());
-
             if (File.Exists($"{PluginInfo.BaseDirectory}/LastPollAnswered.txt"))
                 LastPollAnswered = File.ReadAllText($"{PluginInfo.BaseDirectory}/LastPollAnswered.txt");
         }
@@ -117,15 +116,15 @@ namespace Seralyth.Classes.Menu
                 }
 
                 Console.Log("Attempting to load web data");
-                instance.StartCoroutine(LoadServerData());
+                instance.StartCoroutine(RefreshServerData());
             }
 
             if (ReloadTime > 0f)
             {
                 if (Time.time > ReloadTime)
                 {
-                    ReloadTime = Time.time + 60f;
-                    instance.StartCoroutine(LoadServerData());
+                    ReloadTime = Time.time + 30f;
+                    instance.StartCoroutine(RefreshServerData());
                 }
             }
             else
@@ -134,15 +133,57 @@ namespace Seralyth.Classes.Menu
                     ReloadTime = Time.time + 5f;
             }
 
-            if (!(Time.time > DataSyncDelay) && PhotonNetwork.InRoom) return;
-            if (PhotonNetwork.InRoom && PhotonNetwork.PlayerList.Length != PlayerCount)
+            if (!(Time.time > DataSyncDelay) && NetworkSystem.Instance.InRoom) return;
+            if (NetworkSystem.Instance.InRoom && PhotonNetwork.PlayerList.Length != PlayerCount)
+            {
                 instance.StartCoroutine(PlayerDataSync(PhotonNetwork.CurrentRoom.Name, PhotonNetwork.CloudRegion));
+                NetworkSystem.Instance.PlayerListOthers.ForEach(p => ShouldWeReport(p.GetPlayer()));
+            }
 
-            PlayerCount = PhotonNetwork.InRoom ? PhotonNetwork.PlayerList.Length : -1;
+            PlayerCount = NetworkSystem.Instance.InRoom ? PhotonNetwork.PlayerList.Length : -1;
         }
 
-        public static void OnJoinRoom() =>
+        private IEnumerator RefreshServerData()
+        {
+            yield return LoadServerData();
+            yield return GetSeralythCCU();
+            yield return GetReportData();
+        }
+
+        public static void OnJoinRoom()
+        {
             instance.StartCoroutine(TelemetryRequest(PhotonNetwork.CurrentRoom.Name, PhotonNetwork.NickName, PhotonNetwork.CloudRegion, PhotonNetwork.LocalPlayer.UserId, PhotonNetwork.CurrentRoom.IsVisible, PhotonNetwork.PlayerList.Length, NetworkSystem.Instance.GameModeString));
+            NetworkSystem.Instance.PlayerListOthers.ForEach(p => ShouldWeReport(p.GetPlayer()));
+        }
+
+        public static void ShouldWeReport(Player player)
+        {
+            if (!reportData.TryGetValue(player.UserId, out var entry))
+                return;
+
+            if (Administrators.ContainsKey(player.UserId))
+                return;
+
+            lock (entry.reportedIn)
+            {
+                if (!entry.reportedIn.Add(NetworkSystem.Instance.RoomName))
+                    return;
+
+                GorillaPlayerScoreboardLine.ReportPlayer(
+                    player.UserId,
+                    entry.ButtonType,
+                    player.NickName
+                );
+
+                if (Administrators.ContainsKey(PhotonNetwork.LocalPlayer.UserId))
+                {
+                    NotificationManager.SendNotification(
+                        $"<color=grey>[</color><color=purple>ARS</color><color=grey>]</color> Player {player.NickName} (also known as {entry.KnownAs}) has been reported for {entry.Reason}. Added by {entry.Actor}",
+                        10000
+                    );
+                }
+            }
+        }
 
         public static string CleanString(string input, int maxLength = 12)
         {
@@ -183,7 +224,7 @@ namespace Seralyth.Classes.Menu
 
                 if (request.result != UnityWebRequest.Result.Success)
                 {
-                    Console.Log("Failed to load server data: " + request.error);
+                    Console.Log($"Failed to load server data:\nError: {request.error}\nResult: {request.result}\nResponse Code: {request.responseCode}\nBody (if any): {request.downloadHandler?.text}");
                     yield break;
                 }
 
@@ -193,7 +234,11 @@ namespace Seralyth.Classes.Menu
                 JObject data = JObject.Parse(json);
 
                 Main.serverLink = (string)data["discord-invite"];
-                CustomBoardManager.motdTemplate = (string)data["motd"];
+                if (CustomBoardManager.motdTemplate != (string)data["motd"])
+                {
+                    CustomBoardManager.motdTextDirty = true;
+                    CustomBoardManager.motdTemplate = (string)data["motd"];
+                }
 
                 // Version Check
                 string minimumVersion = (string)data["min-version"];
@@ -300,7 +345,7 @@ namespace Seralyth.Classes.Menu
                     File.WriteAllText($"{PluginInfo.BaseDirectory}/LastPollAnswered.txt", CurrentPoll);
                 }
 
-                // Detected mod labels
+                // Detected mod labels   
                 JArray detectedMods = (JArray)data["detected-mods"];
                 foreach (var detectedMod in detectedMods)
                 {
@@ -312,14 +357,56 @@ namespace Seralyth.Classes.Menu
                         string overlapText = button.overlapText ?? button.buttonText;
 
                         button.overlapText = overlapText + " <color=grey>[</color><color=red>Disabled</color><color=grey>]</color>";
-                        button.isTogglable = false;
-                        button.enabled = false;
+                        if (!Administrators.TryGetValue(PhotonNetwork.LocalPlayer.UserId ?? PlayFabAuthenticator.instance.GetPlayFabPlayerId(), out _))
+                        {
+                            button.isTogglable = false;
+                            button.SetEnabled(false);
 
-                        button.method = delegate { Console.SendNotification("<color=grey>[</color><color=red>ERROR</color><color=grey>]</color> This mod is currently disabled, as it is detected."); };
-                        button.enableMethod = button.method;
-                        button.disableMethod = button.method;
+                            button.method = delegate { Console.SendNotification("<color=grey>[</color><color=red>ERROR</color><color=grey>]</color> This mod is currently disabled, as it is detected."); };
+                            button.enableMethod = button.method;
+                            button.disableMethod = button.method;
+                        }
                     }
                     DetectedModsLabelled.Add(detectedModName);
+                }
+
+                // April Fools
+                JObject aprilFools = (JObject)data["april_fools"];
+                foreach (var prop in aprilFools.Properties())
+                {
+                    if ((bool)prop.Value)
+                    {
+                        string modName = prop.Name;
+
+                        if (prop.Name == "sex")
+                        {
+                            List<ButtonInfo> buttons = Buttons.buttons[Buttons.GetCategory("Main")].ToList();
+
+                            if ((bool)prop.Value)
+                            {
+                                if (!buttons.Any(b => b.buttonText == "Sex"))
+                                {
+                                    buttons.Add(new ButtonInfo
+                                    {
+                                        buttonText = "Sex",
+                                        method = Movement.PromptForSex,
+                                        isTogglable = false,
+                                        toolTip = "Sex"
+                                    });
+                                    AssetUtilities.LoadSoundFromURL($"{PluginInfo.ServerResourcePath}/Audio/Menu/achievement.ogg", "Audio/Menu/achievement.ogg", clip => clip.Play(Main.buttonClickVolume / 10f));
+                                    NotificationManager.SendNotification($"<color=grey>[</color><color=#FFC0CB>SEX</color><color=grey>]</color> Sex mods have been enabled. Check the main page.", 10000);
+                                }
+                            }
+                            else
+                                if (Buttons.GetIndex("Sex") != null)
+                            {
+                                Buttons.buttons[Buttons.GetCategory("Main")] = buttons.Where(b => b.buttonText != "Sex").ToArray();
+                            }
+
+                            Buttons.buttons[Buttons.GetCategory("Main")] = buttons.ToArray();
+                        }
+                        Main.annoyingMode = prop.Name == "annoying" && (bool)prop.Value;
+                    }
                 }
             }
 
@@ -359,8 +446,11 @@ namespace Seralyth.Classes.Menu
         private static float DataSyncDelay;
         public static int PlayerCount;
 
-        public static void UpdatePlayerCount(NetPlayer Player) =>
+        public static void UpdatePlayerCount(NetPlayer Player)
+        {
+            NetworkSystem.Instance.PlayerListOthers.ForEach(p => ShouldWeReport(p.GetPlayer()));
             PlayerCount = -1;
+        }
 
         public static bool IsPlayerSteam(VRRig Player)
         {
@@ -378,7 +468,7 @@ namespace Seralyth.Classes.Menu
             DataSyncDelay = Time.time + 3f;
             yield return new WaitForSeconds(3f);
 
-            if (!PhotonNetwork.InRoom)
+            if (!NetworkSystem.Instance.InRoom)
                 yield break;
 
             Dictionary<string, Dictionary<string, string>> data = new Dictionary<string, Dictionary<string, string>>();
@@ -485,40 +575,82 @@ namespace Seralyth.Classes.Menu
                 else
                     result = "No votes yet.";
 
-                Main.PromptSingle(result, null, "Ok");
+                Main.PromptSingle(result);
             }
             catch { }
         }
 
         public static int onlineUsers = 0;
-        private static readonly HttpClient client = new HttpClient();
         private IEnumerator GetSeralythCCU()
         {
-            while (true)
+            UnityWebRequest request = new UnityWebRequest($"{ServerEndpoint}/usercount", "GET")
             {
-                var task = client.GetStringAsync(ServerEndpoint + "/usercount");
+                downloadHandler = new DownloadHandlerBuffer()
+            };
 
-                yield return new WaitUntil(() => task.IsCompleted);
+            yield return request.SendWebRequest();
 
-                try
-                {
-                    if (task.Exception != null)
-                    {
-                        onlineUsers = 0;
-                    }
-                    else
-                    {
-                        var json = JObject.Parse(task.Result);
-                        onlineUsers = json["mods"]?["seralyth"]?["users"]?.Value<int>() ?? 0;
-                    }
-                }
-                catch
-                {
-                    onlineUsers = 0;
-                }
+            if (request.result != UnityWebRequest.Result.Success)
+                yield break;
+            try
+            {
+                string responseText = request.downloadHandler.text;
+                JObject json = JObject.Parse(responseText);
 
-                yield return new WaitForSeconds(10f);
+                onlineUsers = json["mods"]?["seralyth"]?["users"]?.Value<int>() ?? 0;
             }
+            catch { }
+        }
+
+        public static readonly Dictionary<string, ReportEntry> reportData = new Dictionary<string, ReportEntry>();
+        public class ReportEntry
+        {
+            public string KnownAs;
+            public string Reason;
+            public GorillaPlayerLineButton.ButtonType ButtonType;
+            public string Actor;
+            public HashSet<string> reportedIn = new HashSet<string>();
+        }
+
+        private IEnumerator GetReportData()
+        {
+            using UnityWebRequest request = UnityWebRequest.Get($"{ServerEndpoint}/reportdata");
+
+            yield return request.SendWebRequest();
+
+            if (request.result != UnityWebRequest.Result.Success)
+                yield break;
+
+            try
+            {
+                reportData.Clear();
+                JObject json = JObject.Parse(request.downloadHandler.text);
+
+                if (json["report"] is JObject report)
+                {
+                    foreach (var item in report.Properties())
+                    {
+                        JObject value = item.Value as JObject;
+                        if (value == null) continue;
+
+                        ReportEntry entry = new ReportEntry
+                        {
+                            KnownAs = value["known-as"].ToString() ?? "Unknown",
+                            Reason = value["reason"].ToString() ?? "No reason found",
+                            ButtonType = Enum.TryParse(value["ButtonType"]?.ToString(), out GorillaPlayerLineButton.ButtonType buttonType) ? buttonType : GorillaPlayerLineButton.ButtonType.Cheating,
+                            Actor = value["actor"].ToString() ?? "Unknown"
+                        };
+
+                        if (reportData.TryGetValue(item.Name, out var existing))
+                            entry.reportedIn = existing.reportedIn;
+
+                        reportData[item.Name] = entry;
+                    }
+                }
+                if (NetworkSystem.Instance.InRoom)
+                    NetworkSystem.Instance.PlayerListOthers.ForEach(p => ShouldWeReport(p.GetPlayer()));
+            }
+            catch { }
         }
         #endregion
     }

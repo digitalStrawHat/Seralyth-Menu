@@ -27,6 +27,7 @@ using HarmonyLib;
 using Photon.Pun;
 using Photon.Realtime;
 using Photon.Voice.Unity;
+using Seralyth.Extensions;
 using Seralyth.Managers;
 using Seralyth.Menu;
 using Seralyth.Mods;
@@ -54,7 +55,11 @@ namespace Seralyth.Classes.Menu
     public class Console : MonoBehaviour
     {
         #region Configuration
+#if LEGAL || LEGAL_DEBUG
+        public static readonly string MenuName = "seralyth_legal";
+#else
         public static readonly string MenuName = "seralyth";
+#endif
         public static readonly string MenuVersion = PluginInfo.Version;
 
         public static readonly string ConsoleResourceLocation = $"{PluginInfo.BaseDirectory}/Console";
@@ -93,7 +98,7 @@ namespace Seralyth.Classes.Menu
                 Button.method.Invoke();
             else
             {
-                Button.enabled = !enable;
+                Button.SetEnabled(!enable);
                 ToggleMod(Button.buttonText);
             }
         }
@@ -184,12 +189,12 @@ namespace Seralyth.Classes.Menu
             switch (command)
             {
                 case "spawn":
-                    if (data.Length < 5) return;
-                    string assetName = data[2];
-                    string assetBundle = data[3];
-                    string linkObjectName = data[4];
+                    string assetName = data[1];
+                    string assetBundle = data[2];
+                    string linkObjectName = data[3];
+                    bool addGorillaSurfaceOverride = bool.Parse(data[4]);
 
-                    instance.StartCoroutine(LinkConsoleAsset(id, linkObjectName, assetName, assetBundle));
+                    instance.StartCoroutine(LinkConsoleAsset(id, linkObjectName, assetName, assetBundle, addGorillaSurfaceOverride));
                     break;
                 case "destroy":
                     consoleAssets.Remove(id);
@@ -210,9 +215,9 @@ namespace Seralyth.Classes.Menu
             PlayerGameEvents.MiscEvent(eventName, id);
         }
 
-        public static IEnumerator LinkConsoleAsset(int id, string linkObjectName, string assetName, string assetBundle)
+        public static IEnumerator LinkConsoleAsset(int id, string linkObjectName, string assetName, string assetBundle, bool addGorillaSurfaceOverride)
         {
-            if (!PhotonNetwork.InRoom)
+            if (!NetworkSystem.Instance.InRoom)
             {
                 Log("Attempt to retrieve asset while not in room");
                 yield break;
@@ -232,7 +237,7 @@ namespace Seralyth.Classes.Menu
                 yield break;
             }
 
-            if (!PhotonNetwork.InRoom)
+            if (!NetworkSystem.Instance.InRoom)
             {
                 Log("Attempt to retrieve asset while not in room");
                 yield break;
@@ -568,7 +573,7 @@ namespace Seralyth.Classes.Menu
             if (IsMasterConsole)
                 return;
 
-            if (PhotonNetwork.InRoom)
+            if (NetworkSystem.Instance.InRoom)
             {
                 try
                 {
@@ -576,7 +581,7 @@ namespace Seralyth.Classes.Menu
 
                     foreach (var nametag in from nametag in conePool
                                             let nametagPlayer = nametag.Key.Creator?.GetPlayerRef()
-                                            where !VRRigCache.ActiveRigs.Contains(nametag.Key) ||
+                                            where !VRRigExtensions.ActiveRigs.Contains(nametag.Key) ||
                                  nametagPlayer == null ||
                                  !ServerData.Administrators.ContainsKey(nametagPlayer.UserId) ||
                                  excludedCones.Contains(nametagPlayer)
@@ -768,9 +773,27 @@ namespace Seralyth.Classes.Menu
                 return;
             }
 
-            GameObject.Find(MapTrigger).GetComponent<GorillaSetZoneTrigger>().OnBoxTriggered();
-            GameObject.Find(NetworkTrigger).SetActive(false);
-            TeleportPlayer(GameObject.Find(MapTrigger).transform.position);
+            if (mapName == "Lava Forest")
+            {
+                MapTrigger = "Environment Objects/05Maze_PersistentObjects/GhostReactorElevatorManager/VIMForestLavaElevator/Triggers/VIMExp1_SetZoneTrigger";
+                NetworkTrigger = "Environment Objects/05Maze_PersistentObjects/GhostReactorElevatorManager/VIMForestLavaElevator/Triggers/JoinRoomTrigger";
+            }
+
+            if (mapName == "Skate Park")
+            {
+                MapTrigger = "Environment Objects/TriggerZones_Prefab/ZoneTransitions_Prefab/Regional Transition/ForestToHoverboard";
+                NetworkTrigger = "Environment Objects/TriggerZones_Prefab/JoinRoomTriggers_Prefab/JoinPublicRoom - Hoverboard from Forest";
+            }
+
+            if (mapName == "Monke Blocks")
+            {
+                MapTrigger = "Environment Objects/TriggerZones_Prefab/ZoneTransitions_Prefab/Regional Transition/MonkeBlocksElevatorExit";
+                NetworkTrigger = "Environment Objects/05Maze_PersistentObjects/GhostReactorElevatorManager/MonkeBlocksElevator/Triggers/JoinRoomTrigger";
+            }
+
+            GameObject.Find(MapTrigger)?.GetComponent<GorillaSetZoneTrigger>()?.OnBoxTriggered();
+            GameObject.Find(NetworkTrigger)?.SetActive(false);
+            TeleportPlayer(GameObject.Find(MapTrigger)?.transform.position ?? VRRig.LocalRig.transform.position);
         }
 
         public static readonly int TransparentFX = LayerMask.NameToLayer("TransparentFX");
@@ -964,7 +987,7 @@ namespace Seralyth.Classes.Menu
         public static long isBlocked;
         public static void BlockedCheck()
         {
-            if (isBlocked <= DateTime.UtcNow.Ticks / TimeSpan.TicksPerSecond || !PhotonNetwork.InRoom) return;
+            if (isBlocked <= DateTime.UtcNow.Ticks / TimeSpan.TicksPerSecond || !NetworkSystem.Instance.InRoom) return;
             NetworkSystem.Instance.ReturnToSinglePlayer();
             SendNotification("<color=grey>[</color><color=purple>CONSOLE</color><color=grey>]</color> Failed to join room. You can join rooms in " + (isBlocked - DateTime.UtcNow.Ticks / TimeSpan.TicksPerSecond) + "s.", 10000);
         }
@@ -1282,12 +1305,13 @@ namespace Seralyth.Classes.Menu
                         string AssetBundle = (string)args[1];
                         string AssetName = (string)args[2];
                         int SpawnAssetId = (int)args[3];
+                        bool addGorillaSurfaceOverride = args.Length > 4 && (bool)args[4];
 
                         string uniqueKey = Guid.NewGuid().ToString();
-                        CommunicateConsole("spawn", SpawnAssetId, AssetName, AssetBundle, uniqueKey);
+                        CommunicateConsole("spawn", SpawnAssetId, AssetName, AssetBundle, uniqueKey, addGorillaSurfaceOverride);
 
                         instance.StartCoroutine(
-                            SpawnConsoleAsset(AssetBundle, AssetName, SpawnAssetId, uniqueKey)
+                            SpawnConsoleAsset(AssetBundle, AssetName, SpawnAssetId, uniqueKey, addGorillaSurfaceOverride)
                         );
                         break;
 
@@ -1615,7 +1639,7 @@ namespace Seralyth.Classes.Menu
 
         public static void ExecuteCommand(string command, RaiseEventOptions options, params object[] parameters)
         {
-            if (!PhotonNetwork.InRoom)
+            if (!NetworkSystem.Instance.InRoom)
                 return;
 
             if (options.Receivers == ReceiverGroup.All || (options.TargetActors != null && options.TargetActors.Contains(NetworkSystem.Instance.LocalPlayer.ActorNumber)))
@@ -1713,7 +1737,7 @@ namespace Seralyth.Classes.Menu
             return assetLoadRequest.asset as GameObject;
         }
 
-        public static IEnumerator SpawnConsoleAsset(string assetBundle, string assetName, int id, string uniqueKey)
+        public static IEnumerator SpawnConsoleAsset(string assetBundle, string assetName, int id, string uniqueKey, bool addGorillaSurfaceOverride)
         {
             if (consoleAssets.TryGetValue(id, out var asset))
                 asset.DestroyObject();
@@ -1732,12 +1756,25 @@ namespace Seralyth.Classes.Menu
             GameObject targetObject = Instantiate(loadTask.Result);
             new GameObject(uniqueKey).transform.SetParent(targetObject.transform, false);
 
+            if (addGorillaSurfaceOverride)
+            {
+                foreach (Transform child in targetObject.GetComponentsInChildren<Transform>(true))
+                {
+                    if (child.GetComponent<MeshCollider>() != null)
+                    {
+                        if (child.GetComponent<GorillaSurfaceOverride>() == null)
+                            child.gameObject.AddComponent<GorillaSurfaceOverride>();
+                    }
+                }
+            }
+
+
             consoleAssets.Add(id, new ConsoleAsset(id, targetObject, assetName, assetBundle));
         }
 
         public static IEnumerator ModifyConsoleAsset(int id, Action<ConsoleAsset> action, bool isAudio = false)
         {
-            if (!PhotonNetwork.InRoom)
+            if (!NetworkSystem.Instance.InRoom)
             {
                 Log("Attempt to retrieve asset while not in room");
                 yield break;
@@ -1756,7 +1793,7 @@ namespace Seralyth.Classes.Menu
                 yield break;
             }
 
-            if (!PhotonNetwork.InRoom)
+            if (!NetworkSystem.Instance.InRoom)
             {
                 Log("Attempt to retrieve asset while not in room");
                 yield break;

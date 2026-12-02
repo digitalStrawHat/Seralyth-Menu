@@ -1,4 +1,4 @@
-/*
+﻿/*
  * Seralyth Menu  Mods/Important.cs
  * A community driven mod menu for Gorilla Tag with over 1000+ mods
  *
@@ -25,9 +25,11 @@ using GorillaNetworking;
 using GorillaTagScripts;
 using HarmonyLib;
 using Photon.Pun;
+using Seralyth.Classes.Menu;
 using Seralyth.Extensions;
 using Seralyth.Managers;
 using Seralyth.Managers.DiscordRPC;
+using Seralyth.Menu;
 using Seralyth.Patches.Menu;
 using Seralyth.Utilities;
 using System;
@@ -59,6 +61,121 @@ namespace Seralyth.Mods
 {
     public static class Important
     {
+        public class CustomRoomConfig
+        {
+            public string name;
+            public bool isPublic;
+            public byte size;
+        }
+        public static void RoomCreator()
+        {
+            CustomRoomConfig room = new CustomRoomConfig();
+            prompts.Clear();
+
+            void AskConfirm()
+            {
+                string displayName = room.name.StartsWith("@") ? room.name.Substring(1) : room.name;
+                displayName = displayName.Replace("<size=1000%>", "").Replace("</size>", "");
+                string finalName = room.size > 10 && !room.name.StartsWith("@") ? $"@{room.name}" : room.name;
+                Prompt($"Are you ok with your custom room?:\n" +
+                       $"Room Name: {displayName}\n" +
+                       $"Public: {room.isPublic}\n" +
+                       $"Size: {room.size}",
+                () =>
+                {
+                    CreateRoom(finalName, room.isPublic, room.size, JoinType.Solo);
+                    NotificationManager.SendNotification("<color=grey>[</color><color=green>SUCCESS</color><color=grey>]</color> Creating room, please be patient.");
+                    PromptSingle("Success! Please be patient while the room is being created.");
+                }, () =>
+                {
+                    RoomCreator();
+                });
+            }
+
+            void AskRoomSize()
+            {
+                PromptSingleText("What do you want your room size to be? (minimum 1, maximum 20)", () =>
+                {
+                    int value = byte.TryParse(keyboardInput, out byte result) ? result : 10;
+                    room.size = (byte)Math.Clamp(value, 1, 20);
+                    AskConfirm();
+                }, "Done");
+            }
+
+            void AskSize()
+            {
+                Prompt("Would you like to enlarge the room name in-game?", () =>
+                {
+                    string baseName = room.name.StartsWith("@") ? room.name.Substring(1) : room.name;
+                    string prefix = room.name.StartsWith("@") ? "@" : "";
+                    room.name = $"{prefix}<size=1000%>{baseName}</size>";
+                    AskPublic();
+                }, () =>
+                {
+                    AskPublic();
+                });
+            }
+
+            void AskPublic()
+            {
+                Prompt("Do you want your room to be public?", () =>
+                {
+                    room.isPublic = true;
+                    AskRoomSize();
+                }, () =>
+                {
+                    room.isPublic = false;
+                    AskRoomSize();
+                });
+            }
+
+            Prompt("Would you like to pick your own room name or have a random one?", () =>
+            {
+                Prompt("Do you want to make your room name an emoji?", () =>
+                {
+                    int category = Buttons.CurrentCategoryIndex;
+                    string[] emojis = { "😀", "😂", "😍", "😎" };
+                    List<ButtonInfo> modList = new List<ButtonInfo> {
+                        new ButtonInfo { label = true, buttonText = "Click on an emoji you'd like to use!" }
+                    };
+                    foreach (string emoji in emojis)
+                    {
+                        modList.Add(new ButtonInfo
+                        {
+                            buttonText = emoji,
+                            method = () =>
+                            {
+                                room.name = emoji;
+                                Buttons.CurrentCategoryIndex = category;
+                                Buttons.buttons[Buttons.GetCategory("Temporary Category")] = Array.Empty<ButtonInfo>();
+                                AskSize();
+                            },
+                            isTogglable = false
+                        });
+                    }
+                    Buttons.buttons[Buttons.GetCategory("Temporary Category")] = modList.ToArray();
+                    Buttons.CurrentCategoryName = "Temporary Category";
+                }, () =>
+                {
+                    PromptSingleText("What would you like your room name to be?", () =>
+                    {
+                        if (keyboardInput.IsNullOrEmpty())
+                        {
+                            PromptSingle("Room name cannot be empty.");
+                            RoomCreator();
+                            return;
+                        }
+                        room.name = keyboardInput;
+                        AskPublic();
+                    }, "Ok");
+                });
+            }, () =>
+            {
+                room.name = RandomString();
+                AskPublic();
+            }, "My own", "Random");
+
+        }
         public static string oldId = "";
         public async static void CheckNewAcc()
         {
@@ -117,7 +234,7 @@ namespace Seralyth.Mods
 
         public static void JoinRandom()
         {
-            if (PhotonNetwork.InRoom)
+            if (NetworkSystem.Instance.InRoom)
             {
                 NetworkSystem.Instance.ReturnToSinglePlayer();
                 CoroutineManager.instance.StartCoroutine(JoinRandomDelay());
@@ -143,15 +260,17 @@ namespace Seralyth.Mods
         }
 
         public static bool instantCreate;
-        public static void CreateRoom(string roomName, bool isPublic, JoinType roomJoinType = JoinType.Solo)
+        public static void CreateRoom(string roomName, bool isPublic, byte roomSize = 0, JoinType roomJoinType = JoinType.Solo)
         {
+            if (roomSize > 10 && !roomName.StartsWith("@"))
+                roomName = $"@{roomName}";
             var netTrigger = PhotonNetworkController.Instance.currentJoinTrigger ?? GorillaComputer.instance.GetJoinTriggerForZone("forest");
             RoomConfig roomConfig = new RoomConfig
             {
                 createIfMissing = true,
                 isJoinable = true,
                 isPublic = isPublic,
-                MaxPlayers = RoomSystem.GetRoomSizeForCreate(netTrigger.zone, Enum.Parse<GameModeType>(GorillaComputer.instance.currentGameMode.Value, true), !isPublic, SubscriptionManager.IsLocalSubscribed()),
+                MaxPlayers = roomSize == 0 ? RoomSystem.GetRoomSizeForCreate(netTrigger.zone, Enum.Parse<GameModeType>(GorillaComputer.instance.currentGameMode.Value, true), !isPublic, SubscriptionManager.IsLocalSubscribed()) : roomSize,
                 CustomProps = new Hashtable
                 {
                     { "platform", PhotonNetworkController.Instance.platformTag },
@@ -205,13 +324,14 @@ namespace Seralyth.Mods
         // The code below is fully safe. I know, it seems suspicious.
         public static void RestartGame()
         {
+            Preferences.Save();
             string logoLines = PluginInfo.Logo.Split(@"
 ")
                 .Aggregate("", (current, line) => current + (Environment.NewLine + "echo      " + line));
 
             string restartScript = @"@echo off
-title Seralyth Menu
-color 0E
+title Seralyth Menu - Restarting Gorilla Tag
+color 5
 
 cls
 echo." + logoLines + @"
@@ -332,7 +452,7 @@ exit";
             {
                 Prompt("This mod requires the \"QuickSong\" library. Would you like to automatically download it? (16.3mb)", () =>
                 {
-                    using UnityWebRequest request = UnityWebRequest.Get("https://github.com/iiDk-the-actual/QuickSong/releases/latest/download/QuickSong.exe");
+                    using UnityWebRequest request = UnityWebRequest.Get("https://github.com/Seralyth/QuickSong/releases/latest/download/QuickSong.exe");
                     UnityWebRequestAsyncOperation operation = request.SendWebRequest();
 
                     while (!operation.isDone) { }
@@ -710,33 +830,35 @@ exit";
         private static bool acceptedTOS;
         public static void AcceptTOS()
         {
-            GameObject RoomObject = GetObject("Miscellaneous Scripts/PrivateUIRoom_HandRays");
-            if (RoomObject == null)
-                return;
-
-            HandRayController HandRayController = RoomObject.GetComponent<HandRayController>();
-            PrivateUIRoom PrivateUIRoom = RoomObject.GetComponent<PrivateUIRoom>();
-
-            if (!acceptedTOS && PrivateUIRoom.inOverlay)
+            try
             {
-                HandRayController.DisableHandRays();
+                GameObject RoomObject = GetObject("Miscellaneous Scripts/PrivateUIRoom_HandRays");
+                if (RoomObject == null)
+                    return;
 
-                // overlayForcedActive is now derived from overlayForcedSources, which includes the k-ID and
-                // Virtual Stump consent screens; those are intentionally left alone
-                PrivateUIRoom.StopOverlay();
+                HandRayController HandRayController = RoomObject.GetComponent<HandRayController>();
+                PrivateUIRoom PrivateUIRoom = RoomObject.GetComponent<PrivateUIRoom>();
 
-                if (!TOSPatches.enabled)
+                if (!acceptedTOS && PrivateUIRoom.inOverlay)
                 {
-                    GorillaTagger.Instance.tapHapticStrength = 0.5f;
-                    GorillaSnapTurn.LoadSettingsFromCache();
-                    TOSPatches.enabled = true;
+                    HandRayController.DisableHandRays();
+
+                    PrivateUIRoom.StopOverlay();
+                    PrivateUIRoom.overlayForcedSources = 0;
+                    if (!TOSPatches.enabled)
+                    {
+                        GorillaTagger.Instance.tapHapticStrength = 0.5f;
+                        GorillaSnapTurn.LoadSettingsFromCache();
+                        TOSPatches.enabled = true;
+                    }
+
+                    acceptedTOS = true;
                 }
 
-                acceptedTOS = true;
+                if (RoomObject.activeSelf)
+                    RoomObject.SetActive(false);
             }
-
-            if (RoomObject.activeSelf)
-                RoomObject.SetActive(false);
+            catch { }
         }
 
         public static IEnumerator RedeemShinyRocks()
@@ -815,17 +937,19 @@ exit";
 
         public static void BlockOnMute()
         {
-            bool selfTagged = VRRig.LocalRig.IsTagged();
-            foreach (VRRig rig in VRRigCache.ActiveRigs.Where(rig => !rig.IsLocal() && rig.muted))
+            foreach (VRRig rig in VRRigExtensions.ActiveRigs)
             {
-                if (GameModeUtilities.InfectedList().Count <= 0 || (selfTagged ? !rig.IsTagged() : rig.IsTagged()))
-                    rig.transform.position = rig.syncPos - (Vector3.up * 99999f);
+                if (!rig.IsLocal() && rig.rigContainer.IsMuted)
+                    Settings.BlockPlayer(rig);
+                else
+                    if (Settings.Blocked.Contains(rig))
+                    Settings.UnblockPlayer(rig);
             }
         }
 
         public static void DisablePitchScaling()
         {
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal))
+            foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal))
             {
                 vrrig.voicePitchForRelativeScale = new AnimationCurve(
                     new Keyframe(0f, 1f, 0f, 0f),
@@ -836,7 +960,7 @@ exit";
 
         public static void EnablePitchScaling()
         {
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal))
+            foreach (var vrrig in VRRigExtensions.ActiveRigs.Where(vrrig => !vrrig.isLocal))
                 vrrig.voicePitchForRelativeScale = VRRig.LocalRig.voicePitchForRelativeScale;
         }
 
@@ -930,6 +1054,34 @@ exit";
             ControllerInputPoller.instance.rightControllerIndexFloat += UnityInput.GetKey(Key.Equals) ? 1f : 0f;
         }
 
+        // Credits to Zlothy29IQ on GitHub. I saw he made it first and just took it. Thanks. Thanks. Thanks. Thanks
+        public static void DisableAprilFoolsFX()
+        {
+            try
+            {
+                AprilFoolsGravityFX[] gravityFxManagerThingies = Object.FindObjectsByType<AprilFoolsGravityFX>(FindObjectsSortMode.None);
+
+                foreach (AprilFoolsGravityFX gravityFxManager in gravityFxManagerThingies)
+                {
+                    gravityFxManager.BackToNormal();
+                    gravityFxManager.Destroy();
+                }
+
+                AprilFoolsGravityFXEnablePatch.enabled = true;
+            }
+            catch { }
+        }
+
+        public static void EnableAprilFoolsFX()
+        {
+            try
+            {
+                AprilFoolsGravityFXEnablePatch.enabled = false;
+                new GameObject().AddComponent<AprilFoolsGravityFX>().Start();
+            }
+            catch { }
+        }
+
         public static void ConnectToRegion(string region)
         {
             string currentRegion = PhotonNetwork.CloudRegion;
@@ -952,7 +1104,7 @@ exit";
         private static bool lastTagLag;
         public static void TagLagDetector()
         {
-            if (PhotonNetwork.InRoom && !NetworkSystem.Instance.IsMasterClient)
+            if (NetworkSystem.Instance.InRoom && !NetworkSystem.Instance.IsMasterClient)
             {
                 VRRig masterRig = PhotonNetwork.MasterClient.VRRig();
                 bool thereIsTagLag = masterRig.GetTruePing() > 1000;
@@ -980,10 +1132,10 @@ exit";
         private static bool lastSteam;
         public static void SteamDetector()
         {
-            bool playerOnSteam = VRRigCache.ActiveRigs.Any(vrrig => !vrrig.IsLocal() && vrrig.IsSteam());
+            bool playerOnSteam = VRRigExtensions.ActiveRigs.Any(vrrig => !vrrig.IsLocal() && vrrig.IsSteam());
             if (playerOnSteam && !lastSteam)
             {
-                VRRig vrrig = VRRigCache.ActiveRigs.First(vrrig => !vrrig.IsLocal() && vrrig.IsSteam());
+                VRRig vrrig = VRRigExtensions.ActiveRigs.First(vrrig => !vrrig.IsLocal() && vrrig.IsSteam());
                 NotificationManager.SendNotification($"<color=grey>[</color><color=red>STEAM</color><color=grey>]</color> {vrrig.GetName()} is on Steam.");
 
                 LoadSoundFromURL($"{PluginInfo.ServerResourcePath}/Audio/Mods/Safety/steam.ogg", "Audio/Mods/Safety/steam.ogg", clip => Play2DAudio(clip, buttonClickVolume / 10f));

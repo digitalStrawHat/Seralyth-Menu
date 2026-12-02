@@ -20,7 +20,6 @@
  */
 
 using HarmonyLib;
-using Seralyth.Extensions;
 using Seralyth.Mods;
 
 namespace Seralyth.Patches.Menu
@@ -32,7 +31,7 @@ namespace Seralyth.Patches.Menu
 
         public static void Prefix(SlingshotProjectile __instance)
         {
-            if (enabled && __instance.projectileOwner == VRRig.LocalRig.GetPlayer())
+            if (enabled && __instance.projectileOwner == NetworkSystem.Instance.LocalPlayer)
             {
                 if (__instance.aoeKnockbackConfig != null)
                 {
