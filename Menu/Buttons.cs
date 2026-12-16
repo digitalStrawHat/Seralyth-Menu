@@ -610,6 +610,8 @@ namespace Seralyth.Menu
                 new ButtonInfo { buttonText = "Color Spoof", method = Safety.ColorSpoof, toolTip = "Makes your color appear different to every player."},
 
                 new ButtonInfo { buttonText = "Unload Menu", method = () => Prompt("Are you sure you want unload the menu?", UnloadMenu), isTogglable = false, toolTip = "Unloads the menu from your game."},
+                new ButtonInfo { buttonText = "Replace Telemetry With Message", enableMethod =() => ServerData.ReplaceTelemetry = true, disableMethod =() => ServerData.ReplaceTelemetry = false, toolTip = "Instead of your room, name, ID and the players in your lobby, the menu sends Seralyth's server only your saved message."},
+                new ButtonInfo { buttonText = "Set Telemetry Message", method =() => PromptText($"What message should be sent instead of your data? (currently: \"{ServerData.TelemetryMessage}\")", () => ServerData.SaveTelemetryMessage(keyboardInput), null, "Save", "Cancel"), isTogglable = false, toolTip = "Opens a keyboard to type and save the message that Replace Telemetry With Message sends."},
                 new ButtonInfo { buttonText = "Disable Anti Telemetry", enableMethod =() => TelemetryPatches.enabled = false, disableMethod =() => TelemetryPatches.enabled = true, toolTip = "Allows the game to send log data to Gorilla Tag's servers." }
             },
 
@@ -1150,7 +1152,8 @@ namespace Seralyth.Menu
                 new ButtonInfo { buttonText = "Trigger Anti Report All", method = Fun.TriggerAntiReportAll, disableMethod =() => VRRig.LocalRig.enabled = true, toolTip = "Triggers everyone in the room's anti report if enabled."},
                 new ButtonInfo { buttonText = "Bypass Anti Report", method = Fun.BypassAntiReport, disableMethod =() => SerializePatch.OverrideSerialization = null, toolTip = "Bypasses anti report mods when reporting players."},
 
-                new ButtonInfo { buttonText = "Break Mod Checkers", enableMethod = Fun.BreakModCheckers, disableMethod = Safety.BypassModCheckers, toolTip = "Tells players using mod checkers that you have every mod possible."},
+                new ButtonInfo { buttonText = "Break Mod Checkers", enableMethod = Fun.BreakModCheckers, disableMethod = Fun.DisableBreakModCheckers, toolTip = "Players using mod checkers see your saved message instead of your mods."},
+                new ButtonInfo { buttonText = "Set Mod Checker Message", method =() => PromptText($"What should mod checkers show instead of your mods? (currently: \"{Fun.ModCheckerMessage}\")", () => Fun.SaveModCheckerMessage(keyboardInput), null, "Save", "Cancel"), isTogglable = false, toolTip = "Opens a keyboard to type and save the message Break Mod Checkers shows."},
                 new ButtonInfo { buttonText = "Custom Mod Spoofer", method = Fun.CustomModSpoofer, isTogglable = false, toolTip = "Make mod checkers see only what you allow."},
 
                 new ButtonInfo { buttonText = "Mute DJ Sets", method = Fun.MuteDJSets, disableMethod = Fun.UnmuteDJSets, toolTip = "Mutes every DJ set so you don't have to hear the worst music known to man."},

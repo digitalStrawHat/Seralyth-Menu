@@ -26,7 +26,7 @@ namespace Seralyth
         public const string GUID = "org.seralyth.gorillatag.seralythmenu";
         public const string Name = "Seralyth Menu";
         public const string Description = "Community powered mod menu for Gorilla Tag.";
-        public const string BuildTimestamp = "2026-12-02T10:46:03Z";
+        public const string BuildTimestamp = "2026-12-13T22:22:00Z";
         public const string Version = "5.0.1";
 
         public const string BaseDirectory =

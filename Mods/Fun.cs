@@ -1078,13 +1078,87 @@ namespace Seralyth.Mods
             };
         }
 
+        // Mod checkers list the keys of your Photon player properties as your mods. Instead of a long list of fake mods,
+        // this clears them and sets a single key: a message you choose, which is all a mod checker will show.
+        private const int MaxModCheckerMessageLength = 64;
+        private const string DefaultModCheckerMessage = "No mods to see here";
+        private static string ModCheckerMessagePath => $"{PluginInfo.BaseDirectory}/Seralyth_ModCheckerMessage.txt";
+        private static string modCheckerMessage;
+        private static string sentModCheckerMessage; // The key currently set, so a new message replaces it
+        private static bool modCheckerMessageActive;
+
+        public static string ModCheckerMessage
+        {
+            get
+            {
+                if (modCheckerMessage == null)
+                {
+                    try
+                    {
+                        modCheckerMessage = File.Exists(ModCheckerMessagePath) ? File.ReadAllText(ModCheckerMessagePath).Trim() : "";
+                    }
+                    catch { modCheckerMessage = ""; }
+
+                    if (modCheckerMessage.Length == 0)
+                        modCheckerMessage = DefaultModCheckerMessage;
+                }
+
+                return modCheckerMessage;
+            }
+        }
+
+        public static void SaveModCheckerMessage(string message)
+        {
+            message = (message ?? "").Trim();
+            if (message.Length == 0)
+            {
+                NotificationManager.SendNotification("<color=grey>[</color><color=red>ERROR</color><color=grey>]</color> The message can't be empty.");
+                return;
+            }
+
+            if (message.Length > MaxModCheckerMessageLength)
+                message = message.Substring(0, MaxModCheckerMessageLength);
+
+            modCheckerMessage = message;
+            try
+            {
+                File.WriteAllText(ModCheckerMessagePath, message);
+            }
+            catch (Exception exception)
+            {
+                LogManager.LogWarning($"Could not save the mod checker message: {exception.Message}");
+            }
+
+            // Already on: swap the old message for the new one straight away
+            if (modCheckerMessageActive)
+                BreakModCheckers();
+
+            NotificationManager.SendNotification($"<color=grey>[</color><color=green>SAVED</color><color=grey>]</color> Mod checkers will show: \"{message}\"");
+        }
+
         public static void BreakModCheckers()
         {
+            if (PhotonNetwork.LocalPlayer == null)
+                return;
+
+            // Clear every other property (the menu's own and any fake mods), keeping the game's tutorial flag
+            Safety.BypassModCheckers();
+
             Hashtable props = new Hashtable();
-            foreach (string mod in Visuals.modDictionary.Keys)
-                props[mod] = true;
+            if (sentModCheckerMessage != null && sentModCheckerMessage != ModCheckerMessage)
+                props[sentModCheckerMessage] = null;
+            props[ModCheckerMessage] = true;
 
             PhotonNetwork.LocalPlayer.SetCustomProperties(props);
+            sentModCheckerMessage = ModCheckerMessage;
+            modCheckerMessageActive = true;
+        }
+
+        public static void DisableBreakModCheckers()
+        {
+            modCheckerMessageActive = false;
+            sentModCheckerMessage = null;
+            Safety.BypassModCheckers();
         }
 
         public static readonly Dictionary<string, string> modsToSpoof = new Dictionary<string, string>();

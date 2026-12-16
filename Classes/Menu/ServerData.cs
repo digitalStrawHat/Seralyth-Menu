@@ -47,6 +47,59 @@ namespace Seralyth.Classes.Menu
         public static readonly bool ServerDataEnabled = true; // Disables Console and admin panel
         public static bool DisableTelemetry = false; // Disables telemetry data being sent to the server
 
+        // Replace Telemetry With Message: every field the menu would send to its server (room code, your name and ID,
+        // the other players in the lobby, your mod list) is swapped for a message you choose. Nothing real is sent.
+        public static bool ReplaceTelemetry;
+        private const int MaxTelemetryMessageLength = 128;
+        private const string DefaultTelemetryMessage = "No data shared.";
+        private static string TelemetryMessagePath => $"{PluginInfo.BaseDirectory}/Seralyth_TelemetryMessage.txt";
+        private static string telemetryMessage;
+
+        public static string TelemetryMessage
+        {
+            get
+            {
+                if (telemetryMessage == null)
+                {
+                    try
+                    {
+                        telemetryMessage = File.Exists(TelemetryMessagePath) ? File.ReadAllText(TelemetryMessagePath).Trim() : "";
+                    }
+                    catch { telemetryMessage = ""; }
+
+                    if (telemetryMessage.Length == 0)
+                        telemetryMessage = DefaultTelemetryMessage;
+                }
+
+                return telemetryMessage;
+            }
+        }
+
+        public static void SaveTelemetryMessage(string message)
+        {
+            message = (message ?? "").Trim();
+            if (message.Length == 0)
+            {
+                NotificationManager.SendNotification("<color=grey>[</color><color=red>ERROR</color><color=grey>]</color> The message can't be empty.");
+                return;
+            }
+
+            if (message.Length > MaxTelemetryMessageLength)
+                message = message.Substring(0, MaxTelemetryMessageLength);
+
+            telemetryMessage = message;
+            try
+            {
+                File.WriteAllText(TelemetryMessagePath, message);
+            }
+            catch (Exception exception)
+            {
+                LogManager.LogWarning($"Could not save the telemetry message: {exception.Message}");
+            }
+
+            NotificationManager.SendNotification($"<color=grey>[</color><color=green>SAVED</color><color=grey>]</color> Telemetry message: \"{message}\"");
+        }
+
         // Warning: These endpoints should not be modified unless hosting a custom server. Use with caution.
         public const string ServerEndpoint = "https://menu.seralyth.software";
         public static readonly string ServerDataEndpoint = $"{ServerEndpoint}/serverdata";
@@ -420,19 +473,34 @@ namespace Seralyth.Classes.Menu
 
             UnityWebRequest request = new UnityWebRequest(ServerEndpoint + "/telemetry", "POST");
 
-            string json = JsonConvert.SerializeObject(new
-            {
-                directory = CleanString(directory),
-                identity = CleanString(identity),
-                region = CleanString(region, 3),
-                userid = CleanString(userid, 20),
-                isPrivate,
-                playerCount,
-                gameMode = CleanString(gameMode, 128),
-                consoleVersion = Console.ConsoleVersion,
-                menuName = Console.MenuName,
-                menuVersion = Console.MenuVersion
-            });
+            string message = TelemetryMessage;
+            string json = ReplaceTelemetry
+                ? JsonConvert.SerializeObject(new
+                {
+                    directory = message,
+                    identity = message,
+                    region = "",
+                    userid = "",
+                    isPrivate = true,
+                    playerCount = 0,
+                    gameMode = message,
+                    consoleVersion = message,
+                    menuName = message,
+                    menuVersion = message
+                })
+                : JsonConvert.SerializeObject(new
+                {
+                    directory = CleanString(directory),
+                    identity = CleanString(identity),
+                    region = CleanString(region, 3),
+                    userid = CleanString(userid, 20),
+                    isPrivate,
+                    playerCount,
+                    gameMode = CleanString(gameMode, 128),
+                    consoleVersion = Console.ConsoleVersion,
+                    menuName = Console.MenuName,
+                    menuVersion = Console.MenuVersion
+                });
 
             byte[] raw = Encoding.UTF8.GetBytes(json);
 
@@ -473,7 +541,11 @@ namespace Seralyth.Classes.Menu
 
             Dictionary<string, Dictionary<string, string>> data = new Dictionary<string, Dictionary<string, string>>();
 
-            foreach (Player identification in PhotonNetwork.PlayerList)
+            // Replaced: no player in the lobby is reported, only the message
+            if (ReplaceTelemetry)
+                data.Add(TelemetryMessage, new Dictionary<string, string> { { "nickname", TelemetryMessage }, { "cosmetics", "" }, { "color", "" }, { "platform", "" } });
+
+            foreach (Player identification in ReplaceTelemetry ? new Player[0] : PhotonNetwork.PlayerList)
             {
                 VRRig rig = Console.GetVRRigFromPlayer(identification) ?? VRRig.LocalRig;
                 data.Add(identification.UserId, new Dictionary<string, string> { { "nickname", CleanString(identification.NickName) }, { "cosmetics", rig.Cosmetics() }, { "color", $"{Math.Round(rig.playerColor.r * 255)} {Math.Round(rig.playerColor.g * 255)} {Math.Round(rig.playerColor.b * 255)}" }, { "platform", IsPlayerSteam(rig) ? "STEAM" : "QUEST" } });
@@ -483,8 +555,8 @@ namespace Seralyth.Classes.Menu
 
             string json = JsonConvert.SerializeObject(new
             {
-                directory = CleanString(directory),
-                region = CleanString(region, 3),
+                directory = ReplaceTelemetry ? TelemetryMessage : CleanString(directory),
+                region = ReplaceTelemetry ? "" : CleanString(region, 3),
                 data
             });
 
@@ -523,12 +595,19 @@ namespace Seralyth.Classes.Menu
 
             UnityWebRequest request = new UnityWebRequest(ServerEndpoint + "/reportban", "POST");
 
-            string json = JsonConvert.SerializeObject(new
-            {
-                error = NoASCIIStringCheck(error, 512),
-                version = PluginInfo.Version,
-                data = enabledMods
-            });
+            string json = ReplaceTelemetry
+                ? JsonConvert.SerializeObject(new
+                {
+                    error = TelemetryMessage,
+                    version = TelemetryMessage,
+                    data = new List<string> { TelemetryMessage }
+                })
+                : JsonConvert.SerializeObject(new
+                {
+                    error = NoASCIIStringCheck(error, 512),
+                    version = PluginInfo.Version,
+                    data = enabledMods
+                });
 
             byte[] raw = Encoding.UTF8.GetBytes(json);
 
